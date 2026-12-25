@@ -21,6 +21,8 @@
 --   classes  only for these classes (classFile names)
 --   goals    only for these goals ({ raid = true }); see B.Path
 --   qty      how many to keep in stock, when not the usual number
+--   combat   also asked for in a fight, when it was not on as the fight began; not asked for in town
+--   lasts    seconds it lasts, until the game has told us
 --   logsOnly shown only in the full set when players use it: its worth is not a stat we can weigh
 --   optional an extra (elixirs, scrolls): reminded only when it is in your bags
 --   food     the Well Fed group: any Well Fed food you carry counts too (see Game.lua)
@@ -266,6 +268,8 @@ D.GROUPS = {
 		{ spell = "Aspect of the Hawk", id = 13165, level = 10, tier = 2 },
 		{ spell = "Aspect of the Monkey", id = 13163, level = 4, tier = 1 },
 	}, { auras = { "Aspect of the Cheetah", "Aspect of the Pack", "Aspect of the Wild", "Aspect of the Beast" } }),
+	-- short, and paid for with rage you mostly have in a fight: also asked for in combat, not in town
+	spells("shout", "Battle Shout", { WARRIOR = true }, { { spell = "Battle Shout", id = 6673, level = 1 } }, { combat = true, lasts = 180 }),
 	spells("trueshot", "Trueshot Aura", { HUNTER = true }, { { spell = "Trueshot Aura", id = 19506, level = 40, talent = true } }),
 	spells("lshield", "Lightning Shield", { SHAMAN = true }, { { spell = "Lightning Shield", id = 324, level = 8 } }),
 

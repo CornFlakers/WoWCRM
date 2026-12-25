@@ -89,27 +89,45 @@ end
 -- ---------------------------------------------------------------- buffs on you
 -- Your buffs by name, and by spell id as a second table.
 function G.Auras()
-	local out, ids = {}, {}
+	local out, ids, times = {}, {}, {} -- times: [name] = { ends = when, lasts = seconds }, for those that run out
 	local byIndex = fn("C_UnitAuras.GetAuraDataByIndex")
 	local unitBuff = fn("UnitBuff")
 	for i = 1, 40 do
-		local name, id
+		local name, id, lasts, ends
 		if byIndex then
 			local a = try(byIndex, "player", i, "HELPFUL")
 			if not a then break end
-			name, id = a.name, a.spellId
+			name, id, lasts, ends = a.name, a.spellId, a.duration, a.expirationTime
 		elseif unitBuff then
 			local r = { try(unitBuff, "player", i) }
 			name = r[1]
 			if not name then break end
-			id = r[10]
+			id, lasts, ends = r[10], r[5], r[6]
 		else
 			break
 		end
-		if type(name) == "string" and not secret(name) then out[name] = true end
+		if type(name) == "string" and not secret(name) then
+			out[name] = true
+			if type(ends) == "number" and not secret(ends) and type(lasts) == "number" and not secret(lasts) and lasts > 0 then
+				times[name] = { ends = ends, lasts = lasts }
+			end
+		end
 		if type(id) == "number" and not secret(id) then ids[id] = true end
 	end
-	return out, ids
+	return out, ids, times
+end
+
+-- Whether the buffs on you can be read right now; the game may hide them in a fight.
+function G.AurasReadable()
+	local hidden = fn("C_Secrets.ShouldAurasBeSecret")
+	return not (hidden and try(hidden))
+end
+
+-- The name of a spell just cast, or nil when the game hides which one it was.
+function G.CastName(id)
+	if type(id) ~= "number" or secret(id) then return nil end
+	local name = try(fn("C_Spell.GetSpellName") or fn("GetSpellInfo"), id)
+	return type(name) == "string" and not secret(name) and name or nil
 end
 
 -- ---------------------------------------------------------------- weapons

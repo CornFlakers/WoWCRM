@@ -34,7 +34,7 @@ function ns.BuffState()
 end
 
 local function hideAll()
-	for _, n in ipairs({ "WoWCRMBuffsReminders", "WoWCRMBuffsFrame" }) do
+	for _, n in ipairs({ "WoWCRMBuffsReminders", "WoWCRMBuffsFrame", "WoWCRMBuffsAlert" }) do
 		local f = rawget(_G, n)
 		if f and f.Hide then f:Hide() end
 	end

@@ -371,7 +371,30 @@ function UI.EnterCombat()
 	if strip then strip:Hide() end
 end
 
-function UI.LeaveCombat() end
+function UI.LeaveCombat() UI.Alert({}) end
+
+-- During a fight: which of your own buffs to put back up. No button, because the game does not
+-- let add-ons show or change those in combat; it sits where the reminders are.
+local alert
+function UI.Alert(due)
+	if not strip or (#due == 0 and not alert) then return end
+	if not alert then
+		alert = CreateFrame("Frame", "WoWCRMBuffsAlert", UIParent)
+		alert:SetSize(230, 36)
+		alert:SetPoint("TOPLEFT", strip, "TOPLEFT", 0, 0)
+		alert.icon = alert:CreateTexture(nil, "ARTWORK")
+		alert.icon:SetSize(32, 32)
+		alert.icon:SetPoint("LEFT", 0, 0)
+		alert.text = alert:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+		alert.text:SetPoint("LEFT", alert.icon, "RIGHT", 8, 0)
+	end
+	if #due == 0 then alert:Hide(); return end
+	local names = {}
+	for i, w in ipairs(due) do names[i] = w.spell end
+	alert.icon:SetTexture(G.SpellIcon(due[1].spell, due[1].id) or QUESTION)
+	alert.text:SetText("|cffff9933" .. table.concat(names, ", ") .. "|r")
+	alert:Show()
+end
 
 -- ---------------------------------------------------------------- the window
 

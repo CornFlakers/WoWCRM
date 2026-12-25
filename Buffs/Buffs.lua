@@ -91,6 +91,7 @@ B.RELEVANT = 10 -- an extra must be worth this much to your spec (its best versi
 local function applies(g, state)
 	if g.classes and not g.classes[state.class] then return false end
 	if g.logsOnly or g.optional and not state.extras then return false end
+	if g.combat and state.resting then return false end
 	if g.goals and not g.goals[state.goal or "raid"] then return false end
 	if g.optional and state.weights then
 		local best = 0
@@ -320,6 +321,62 @@ function B.Evaluate(state, groups)
 		for _, k in ipairs(B.Conflicts(r.group, r.pick and r.pick.option or r.get)) do
 			if byKey[k] then eitherOr(r, byKey[k], state) end
 		end
+	end
+	return out
+end
+
+-- ---------------------------------------------------------------- your own buffs in a fight
+-- The game can hide which buffs are on you during a fight. So what was on as it began, and until
+-- when, is remembered, and your own casts after that are counted.
+-- Returns { { spell, id, names, on, ends, lasts, must }, ... }. lasts: { [spell] = seconds }, kept between looks.
+function B.Watch(results, state, lasts)
+	local out, times = {}, state.auraTimes or {}
+	for _, r in ipairs(results) do
+		local g = r.group
+		if g.classes and g.kind == "aura" and (r.status == "active" or r.status == "ready") then
+			local spell
+			for _, o in ipairs(g.options) do
+				if o.spell and state.known(o.spell, o.id) and (state.auras[o.spell] or not spell) then spell = o end
+			end
+			if spell and (r.status == "active" or g.combat) then
+				local w = { spell = spell.spell, id = spell.id, names = B.AuraNames(g, state), must = g.combat }
+				B.WatchAuras({ w }, state.auras, times, lasts)
+				w.lasts = lasts[w.spell] or g.lasts
+				if w.must or w.ends then out[#out + 1] = w end
+			end
+		end
+	end
+	return out
+end
+
+-- The buffs could be read: take them as they are.
+function B.WatchAuras(watch, auras, times, lasts)
+	for _, w in ipairs(watch) do
+		w.on, w.ends = false, nil
+		for n in pairs(w.names) do
+			if auras[n] then
+				w.on = true
+				local t = times[n]
+				if t then w.ends = math.max(w.ends or 0, t.ends); lasts[n] = t.lasts; w.lasts = t.lasts end
+			end
+		end
+		if not w.on and w.seen then w.ends = 0 end -- it was on and is not now
+		w.seen = w.seen or w.on
+	end
+end
+
+-- You cast something.
+function B.WatchCast(watch, name, now)
+	for _, w in ipairs(watch) do
+		if w.names[name] then w.on, w.seen, w.ends = true, true, w.lasts and now + w.lasts or nil end
+	end
+end
+
+-- What to put back up now.
+function B.Due(watch, now)
+	local out = {}
+	for _, w in ipairs(watch) do
+		if (w.must and not w.on) or (w.ends and now >= w.ends) then out[#out + 1] = w end
 	end
 	return out
 end

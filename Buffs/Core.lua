@@ -9,7 +9,7 @@ function ns.Print(msg)
 	DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffWoW CRM buffs:|r " .. tostring(msg))
 end
 
-local DEFAULTS = { strip = true, stripGet = true, getCollapsed = false, stripCamp = true, style = "auto", extras = true, locked = false }
+local DEFAULTS = { strip = true, stripGet = true, getCollapsed = false, stripCamp = true, stripCombat = true, style = "auto", extras = true, locked = false }
 
 function ns.InitDB(db)
 	db = type(db) == "table" and db or {}
@@ -114,7 +114,7 @@ end
 
 function ns.State()
 	local me = G.MyName()
-	local auras, auraIds = G.Auras()
+	local auras, auraIds, auraTimes = G.Auras()
 	local override = ns.Camp.STYLE_ORDER[ns.db.settings.style] and ns.db.settings.style or nil
 	local talents = G.TalentPoints()
 	-- a spec this character was told to use wins over talents and /crm buffs style
@@ -130,6 +130,8 @@ function ns.State()
 		level = G.Level(),
 		auras = auras,
 		auraIds = auraIds,
+		auraTimes = auraTimes,
+		resting = G.Resting(),
 		extraFoods = G.BagFoods(),
 		talents = talents,
 		styleOverride = override,
@@ -207,6 +209,23 @@ end
 
 local dirty, sinceDirty, sinceRefresh = false, 0, 0
 
+-- Your own buffs during a fight (B.Watch). blind: the game hid a cast, so it could have been any of
+-- them; better silent than wrong until the fight is over.
+local watch, lasts, blind = {}, {}, false
+local function inFight()
+	if #watch == 0 or not ns.UI then return end
+	local due = {}
+	if ns.db.settings.stripCombat and ns.UI.Wanted() then
+		if G.AurasReadable() then
+			local auras, _, times = G.Auras()
+			B.WatchAuras(watch, auras, times, lasts)
+			blind = false
+		end
+		if not blind then due = B.Due(watch, G.try(G.fn("GetTime")) or 0) end
+	end
+	ns.UI.Alert(due)
+end
+
 local function refresh()
 	if not ns.ready then return end
 	if G.InCombat() then return end -- secure buttons cannot change in combat; the strip is hidden then
@@ -214,6 +233,7 @@ local function refresh()
 	ns.state = ns.State()
 	ns.results = B.Evaluate(ns.state)
 	ns.camp = ns.Camp.Evaluate(ns.state)
+	watch, blind = B.Watch(ns.results, ns.state, lasts), false
 	if ns.UI then ns.UI.Update(ns.results, ns.state) end
 end
 function ns.Refresh() ns.Safe("refresh", refresh) end
@@ -241,13 +261,17 @@ end)
 -- A full look happens only when something changed, at most once a second, and never in combat or
 -- while neither the reminders nor the window can be seen. Once a minute it looks regardless.
 local WAIT, GAP, WEAPON_EVERY, FULL_EVERY = 0.3, 1, 5, 60
-local step, sinceWeapon, weaponBuffs = 0, 0, nil
+local step, sinceWeapon, sinceFight, weaponBuffs = 0, 0, 0, nil
 frame:SetScript("OnUpdate", function(_, dt)
 	step = step + dt
 	if step < 0.1 then return end
 	dt, step = step, 0
 	if not ns.ready then return end
 	sinceDirty, sinceRefresh, sinceWeapon = sinceDirty + dt, sinceRefresh + dt, sinceWeapon + dt
+	if G.InCombat() then
+		sinceFight = sinceFight + dt
+		if sinceFight >= 0.5 then sinceFight = 0; ns.Safe("combat", inFight) end
+	end
 	if G.InCombat() or (ns.UI and not ns.UI.Wanted()) then dirty = true; return end
 	-- temporary weapon buffs run out without telling anyone, so check just that every few seconds
 	if sinceWeapon > WEAPON_EVERY then
@@ -287,6 +311,11 @@ local function onPlayer(event, f)
 end
 onPlayer("UNIT_AURA", aura)
 onPlayer("UNIT_INVENTORY_CHANGED", aura)
+onPlayer("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, id)
+	if unit ~= "player" or #watch == 0 then return end
+	local name = G.CastName(id)
+	if name then B.WatchCast(watch, name, G.try(G.fn("GetTime")) or 0) elseif G.InCombat() then blind = true end
+end)
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "MINIMAP_UPDATE_TRACKING",
 	"PLAYER_LEVEL_UP", "PLAYER_UPDATE_RESTING", "ZONE_CHANGED_NEW_AREA", "UPDATE_EXHAUSTION" }) do
 	on(e, ns.Dirty)
@@ -373,6 +402,9 @@ function ns.Slash(msg)
 		ns.db.settings.stripCamp = not ns.db.settings.stripCamp
 		ns.Print("camp buffs on the reminder strip " .. (ns.db.settings.stripCamp and "on." or "off."))
 		ns.Refresh()
+	elseif cmd == "combat" then
+		ns.db.settings.stripCombat = not ns.db.settings.stripCombat
+		ns.Print("reminders during a fight " .. (ns.db.settings.stripCombat and "on." or "off."))
 	elseif cmd == "style" then
 		if arg == "auto" or ns.Camp.STYLE_ORDER[arg] then
 			ns.db.settings.style = arg
@@ -419,7 +451,7 @@ function ns.Slash(msg)
 		end
 	else
 		ns.Print("/crm buffs - open the window; /crm buffs buffs - reminders on/off; /crm buffs get - \"worth getting\" on the strip on/off;")
-		ns.Print("/crm buffs extras - elixirs and scrolls on/off; /crm buffs camp - camp buffs on the strip on/off;")
+		ns.Print("/crm buffs extras - elixirs and scrolls on/off; /crm buffs camp - camp buffs on the strip on/off; /crm buffs combat - your own buffs during a fight on/off;")
 		ns.Print("/crm buffs spec <name> or auto - which spec you play, for the best picks;")
 		ns.Print("/crm buffs goal auto|quest|dungeon|raid - what you are preparing for;")
 		ns.Print("/crm buffs style auto|tank|melee|ranged|caster|healer - how you play, for the best camp buffs;")

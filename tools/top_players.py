@@ -88,6 +88,19 @@ def dungeon_runs(ask, want):
     return out[:want]
 
 
+# The site calls every warrior and paladin who tanks "Protection". These are talents deep in that tree which
+# every real Protection tank had (34 warriors and 18 paladins in 38 raid fights, December 2026).
+DEEP = {"WARRIOR": {105962, 105976}, "PALADIN": {105626, 105627}}
+
+
+def really(who, talents):
+    """who = (name, CLASS, tree), with "tank" for someone tanking without Protection talents."""
+    deep, nodes = DEEP.get(who[1]), {t.get("nodeID") for t in talents or []}
+    if deep and nodes and who[2] == {"WARRIOR": 3, "PALADIN": 2}[who[1]] and not deep & nodes:
+        return who[0], who[1], "tank"
+    return who
+
+
 def who_is_who(details):
     """{ player id in the log: (name, CLASS, tree) }. Someone tanking in a spec not made for it gets "tank"."""
     out = {}
@@ -118,7 +131,7 @@ def read(ask, fights, visit, say):
             names = who_is_who(log["playerDetails"])
             for e in log["events"]["data"]:
                 if e.get("sourceID") in names:
-                    visit(fight, names[e["sourceID"]], e.get("auras") or [], e.get("gear") or [], e["sourceID"])
+                    visit(fight, really(names[e["sourceID"]], e.get("talentTree")), e.get("auras") or [], e.get("gear") or [], e["sourceID"])
         say(f"  read {min(at + BATCH, len(fights))} of {len(fights)} fights")
 
 
@@ -171,6 +184,8 @@ def collect(key, by_spell, food_of, say=print, raids=True):
     def in_raid(fight, who, auras, gear, me):
         tree = wanted[fight].get(who[:2])
         if tree is not None:
+            if who[2] == "tank" and who[1] != "DRUID":
+                tree = "tank"
             add(("raid", who[1], tree), auras, gear, me)
         elif who[2] == "tank" and who[1] != "DRUID" and who not in tanks:
             tanks.add(who)

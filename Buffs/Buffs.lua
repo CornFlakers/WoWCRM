@@ -90,7 +90,8 @@ B.RELEVANT = 10 -- an extra must be worth this much to your spec (its best versi
 
 local function applies(g, state)
 	if g.classes and not g.classes[state.class] then return false end
-	if g.optional and not state.extras then return false end
+	if g.logsOnly or g.optional and not state.extras then return false end
+	if g.goals and not g.goals[state.goal or "raid"] then return false end
 	if g.optional and state.weights then
 		local best = 0
 		for _, o in ipairs(g.options) do
@@ -134,7 +135,7 @@ local function pickTiers(fits, g, state)
 	local tiers = {}
 	for _, o in ipairs(fits) do
 		local v = raw(o, state)
-		if v == nil or v > 0 then
+		if (v == nil or v > 0) and not o.bop then
 			v = value(o, g, state)
 			local t = tiers[#tiers]
 			if not t or t.v ~= v then
@@ -254,7 +255,7 @@ function B.EvaluateGroup(g, state)
 			for _, o in ipairs(fits) do if not named[o.item] then order[#order + 1] = o end end
 		end
 		for _, o in ipairs(order) do
-			if not (r.pick and r.pick.option == o) then
+			if not (r.pick and r.pick.option == o) and not o.bop then
 				local mine = o.spell and state.known(o.spell, o.id) or (o.item and #Stock.Find(state.stock, o.item) > 0)
 				-- an upgrade is only worth going for when it is clearly better (10% or more)
 				if not mine and not o.talent and (not r.pick or tier(o) > tier(r.pick.option) * 1.1) then
@@ -308,6 +309,12 @@ function B.Evaluate(state, groups)
 	for _, g in ipairs(groups or D.GROUPS) do
 		local r = B.EvaluateGroup(g, state)
 		if r then out[#out + 1] = r; byKey[g.key] = r end
+	end
+	-- questing: an extra that nobody of yours has or can make is not worth chasing
+	if state.goal == "quest" and state.access then
+		for _, r in ipairs(out) do
+			if r.group.optional and r.get and r.get.item and state.access(r.get.item) > 1 then r.get = nil end
+		end
 	end
 	for _, r in ipairs(out) do
 		for _, k in ipairs(B.Conflicts(r.group, r.pick and r.pick.option or r.get)) do
@@ -379,6 +386,112 @@ function B.Choices(r, money)
 	local s = "Best: " .. one(r.best)
 	if r.budget and not r.budget.spell then s = s .. ". One tier below: " .. one(r.budget) end
 	return s .. "."
+end
+
+-- ---------------------------------------------------------------- the path to a full set
+-- Everything worth having for your goal, and how close you are.
+-- state also has: goal ("quest", "dungeon" or "raid"), maxLevel, maker(id) (who of yours can make it), price(id)
+-- Raids and dungeons follow the logs: what at least a third (raids) or a fifth (dungeons, where
+-- people use far less) of the players like you have on. Questing has no logs, so it is the best for your
+-- level by stats, leaving out extras that nobody of yours has or can make.
+-- Returns { goal, of, whose, ready, list = { { option, name, n, status, who, level, alts = { names } } } }
+--   status: "have", "make" (who), "level" (at which level), "earn" (binds to you), "buy", "other" (not in the catalog)
+function B.Path(state)
+	if not state.spec then state.spec = Spec.Resolve(state) end
+	if not state.weights then state.weights = state.spec.weights end
+	local goal = state.goal or "quest"
+	local out = { goal = goal, ready = 0, list = {} }
+	local byKey = {}
+	local function add(key, o, n, name)
+		local e = byKey[key]
+		if e then
+			if o ~= e.option then e.alts[#e.alts + 1] = name or o.name end
+			return
+		end
+		e = { option = o, name = name or o.name, n = n, alts = {} }
+		byKey[key] = e
+		out.list[#out.list + 1] = e
+		if not o then e.status = "other"; return end
+		if #Stock.Find(state.stock, o.item) > 0 then e.status = "have"
+		else
+			local who = state.maker and state.maker(o.item)
+			if who then e.status, e.who = "make", who
+			elseif o.bop then e.status = "earn"
+			else e.status = "buy" end
+		end
+		if levelOf(o, state) > (state.level or 1) then e.level = levelOf(o, state) end
+		if e.status == "have" or e.status == "make" then out.ready = out.ready + 1 end
+	end
+
+	-- the best food giving that stat, easiest to come by first
+	local atMax = setmetatable({ level = math.max(state.maxLevel or 60, state.level or 1) }, { __index = state })
+	local foodGroup = D.Group("food")
+	local function food(stat)
+		local list = {}
+		for _, o in ipairs(foodGroup.options) do if o.stats[stat] then list[#list + 1] = o end end
+		return (pickTiers(fitting(list, foodGroup, atMax), foodGroup, atMax))
+	end
+
+	if goal ~= "quest" then
+		local s, whose = Spec.Top(state.spec, goal)
+		if s then
+			out.of, out.whose = s.n, whose
+			local share = goal == "raid" and 3 or 5
+			local rows = {}
+			for id, n in pairs(s.items) do
+				local g, o = D.GroupOf(id)
+				if g and n * share >= s.n and suits(o, g, state) then
+					rows[#rows + 1] = { key = g.key == "offhand" and "weapon" or g.key, o = o, n = n, name = o.name }
+				end
+			end
+			local ate, most = 0, nil
+			for k, n in pairs(s.food) do
+				ate = ate + n
+				if food(k) and (not most or n > s.food[most] or (n == s.food[most] and k < most)) then most = k end
+			end
+			-- the food most of your spec eats; when the numbers are other specs' too, your own best
+			local o = most and (whose == "of your spec" and food(most) or (B.Picks(foodGroup, atMax)))
+			if o and ate * share >= s.n then rows[#rows + 1] = { key = "food", o = o, n = ate, name = o.name } end
+			for _, x in ipairs(s.other) do if x[2] * share >= s.n then rows[#rows + 1] = { key = x[1], n = x[2], name = x[1] } end end
+			table.sort(rows, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.name < b.name end)
+			for _, r in ipairs(rows) do add(r.key, r.o, r.n, r.name) end
+		end
+	end
+	-- what is worth having everywhere, and all there is for questing
+	for _, g in ipairs(D.GROUPS) do
+		local basic = g.key == "weapon" or g.key == "food"
+		if basic and not byKey[g.key] or goal == "quest" and g.optional then
+			local st = goal == "quest" and state or atMax
+			local best, budget = B.Picks(g, st)
+			local function near(o) return o and o.item and (not state.access or state.access(o.item) < 2) end
+			if best and best.item then
+				if not near(best) then best = near(budget) and budget or basic and (budget and budget.item and budget or best) or nil end
+				local clash = false
+				for _, k in ipairs(best and B.Conflicts(g, best) or {}) do if byKey[k] then clash = true end end
+				for k in pairs(byKey) do
+					local other = D.Group(k)
+					for _, c in ipairs(other and B.Conflicts(other, byKey[k].option) or {}) do if c == g.key then clash = true end end
+				end
+				if best and not clash then add(g.key, best) end
+			end
+		end
+	end
+	return out
+end
+
+-- "one of yours can make it: Eila Ments", with a price where that helps
+function B.PathText(e, level, money)
+	local s
+	if e.status == "have" then s = "you have it"
+	elseif e.status == "make" then s = e.who .. " can make it"
+	elseif e.status == "earn" then s = "earn it yourself (it binds to you)"
+	elseif e.status == "buy" then
+		local m = money and money(e.option.item)
+		s = m and ("buy it, about " .. m) or "buy it, or learn to make it"
+	else s = "not in this list's catalog yet" end
+	if e.level then s = s .. ("; usable at level %d"):format(e.level) end
+	if #e.alts > 0 then s = s .. ". Or: " .. table.concat(e.alts, ", ", 1, math.min(2, #e.alts)) end
+	return s
 end
 
 -- One line for the shopping list: what, and roughly where to get it.

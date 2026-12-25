@@ -86,7 +86,7 @@ UI.AddTab("Restock", function(p, tab)
 		on:SetChecked(not W.Prefs().off)
 		local me = look.chars[look.me]
 		wants:Set(look.rows, function(r)
-			if not r.pick then return "|cff888888" .. r.label .. (r.instead and (" - " .. r.instead .. " instead") or " - off") .. "|r", "" end
+			if not r.pick then return "|cff888888" .. r.label .. (r.instead and (" - " .. r.instead .. " instead") or r.questing and " - not for questing" or " - off") .. "|r", "" end
 			local have = me and me.stock[r.pick.item] or 0
 			return ("%s: %s%s"):format(r.label, r.pick.name, r.pick == r.budget and " |cff88dd88(cheaper)|r" or ""),
 				("|cff%s%d / %d|r"):format(have <= r.qty / 2 and "ff6040" or "40ff40", have, r.qty)

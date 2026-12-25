@@ -61,7 +61,7 @@ function UI.ShowHow(owner, o, extra)
 	if o.stats and spec and state.weights then
 		list[#list + 1] = { ("Worth %d to a %s (ranked by what it gives you). %s recommend %s."):format(
 			math.floor(ns.Spec.Score(o.stats, state.weights) + 0.5), spec.label, spec.guide, spec.food), "dim" }
-		local top = ns.Spec.TopText(o, spec)
+		local top = ns.Spec.TopText(o, spec, state.goal)
 		if top then list[#list + 1] = { top, "good" } end
 		if o.fromBags then list[#list + 1] = { "Found in your bags: its tooltip says it makes you Well Fed.", "dim" } end
 	end
@@ -455,13 +455,25 @@ local function buildWindow()
 		b:Hide()
 		win.specs[i] = b
 	end
+	local aim = win:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	aim:SetPoint("TOPLEFT", 14, -85)
+	aim:SetText("Goal:")
+	win.goals = {}
+	for i, goal in ipairs({ { nil, "Automatic" }, { "quest", "Questing" }, { "dungeon", "Dungeons" }, { "raid", "Raids" } }) do
+		local b = CreateFrame("Button", "WoWCRMBuffsGoal" .. i, win, "UIPanelButtonTemplate")
+		b:SetSize(98, 20)
+		b:SetPoint("TOPLEFT", 58 + (i - 1) * 101, -80)
+		b.goal, b.name = goal[1], goal[2]
+		b:SetScript("OnClick", function(self) ns.SetGoal(self.goal) end)
+		win.goals[i] = b
+	end
 	win.source = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	win.source:SetPoint("TOPLEFT", 14, -82)
+	win.source:SetPoint("TOPLEFT", 14, -106)
 	win.source:SetWidth(550)
 	win.source:SetJustifyH("LEFT")
 
 	local scroll = CreateFrame("ScrollFrame", "WoWCRMBuffsScroll", win, "UIPanelScrollFrameTemplate")
-	scroll:SetPoint("TOPLEFT", 10, -100)
+	scroll:SetPoint("TOPLEFT", 10, -124)
 	scroll:SetPoint("BOTTOMRIGHT", -30, 44)
 	content = CreateFrame("Frame", nil, scroll)
 	content:SetSize(530, 10)
@@ -502,6 +514,8 @@ local function placeText(state)
 	return table.concat(bits, "; ")
 end
 
+local GOAL = { quest = "questing", dungeon = "endgame dungeons", raid = "raids" }
+
 local function updateWindow(results, state)
 	if not win or not win:IsShown() then return end
 	win.place:SetText(placeText(state))
@@ -518,6 +532,7 @@ local function updateWindow(results, state)
 				b:Hide()
 			end
 		end
+		for _, b in ipairs(win.goals) do b:SetText(b.goal == state.goalChoice and "|cff40ff40" .. b.name .. "|r" or b.name) end
 		win.source:SetText(("|cffaaaaaaPicks for %s. Item stats read from Wowhead, %s; spec advice from its guides, November 2026.|r"):format(
 			state.spec and state.spec.label or "?", D.READ))
 	end
@@ -540,6 +555,33 @@ local function updateWindow(results, state)
 		l.mute:Show()
 		l:Show()
 		i, y = i + 1, y - 22
+	end
+	if state then
+		local path = B.Path(state)
+		y = y - 8
+		i, y = header(i, ("Full set for %s: %d of %d ready"):format(GOAL[path.goal], path.ready, #path.list), y)
+		local src = line(i)
+		src:ClearAllPoints(); src:SetPoint("TOPLEFT", 0, y); src.icon:Hide(); src.mute:Hide(); src.option = nil
+		src.text:SetText("|cffaaaaaa" .. (path.of and ("What %s %s have on (%d players at level 60, Warcraft Logs, %s)"):format(
+			ns.Spec.WHO[path.goal], path.whose, path.of, D.TOP.read)
+			or path.goal == "quest" and "Best for your level that your characters have or can make. Nobody logs questing, so this goes by stats."
+			or "No logs for this yet: the basics, by stats.") .. "|r")
+		src:Show()
+		i, y = i + 1, y - 22
+		for _, e in ipairs(path.list) do
+			local l = line(i)
+			l:ClearAllPoints()
+			l:SetPoint("TOPLEFT", 0, y)
+			l.icon:SetTexture(e.option and G.ItemIcon(e.option.item) or QUESTION)
+			l.icon:Show()
+			l.mute:Hide()
+			l.option, l.extra = e.option, nil
+			local color = (e.status == "have" or e.status == "make") and "|cff40ff40" or (e.status == "buy" and "|cffffd100" or "|cffff9933")
+			l.text:SetText(("%s%s|r%s  |cffcccccc%s|r"):format(color, e.name, e.n and (" (%d%%)"):format(math.floor(e.n * 100 / path.of + 0.5)) or "",
+				B.PathText(e, state.level, moneyFor)))
+			l:Show()
+			i, y = i + 1, y - 22
+		end
 	end
 	local camp = ns.camp
 	if camp then
@@ -586,23 +628,6 @@ local function updateWindow(results, state)
 		l.text:SetText(getText(r))
 		l:Show()
 		i, y = i + 1, y - 22
-	end
-	local used, of = ns.Spec.TopList(state and state.spec)
-	if #used > 0 then
-		y = y - 8
-		i, y = header(i, ("What the top %d raiders of your spec have on (level 60, Warcraft Logs, %s)"):format(of, D.TOP.read), y)
-		for _, u in ipairs(used) do
-			local l = line(i)
-			l:ClearAllPoints()
-			l:SetPoint("TOPLEFT", 0, y)
-			l.icon:SetTexture(u.item and G.ItemIcon(u.item) or QUESTION)
-			l.icon:Show()
-			l.mute:Hide()
-			l.option, l.extra = u.item and { item = u.item, name = u.text } or nil, nil
-			l.text:SetText(("%d of %d  %s"):format(u.n, of, u.text))
-			l:Show()
-			i, y = i + 1, y - 22
-		end
 	end
 	content:SetHeight(-y + 10)
 	win.shown = i - 1

@@ -127,6 +127,9 @@ S.STYLE_WEIGHTS = {
 }
 S.FERAL_TANK = { agi = 1.5, str = 1.5, ap = 0.8, sta = 2, armor = 0.1, hp = 0.2, crit = 10 }
 
+-- A warrior tanking in Arms or Fury: threat first, but staying alive counts.
+S.OFF_TANK = { str = 2, agi = 1.3, ap = 1, crit = 18, sta = 1.2, hp = 0.1, armor = 0.05, wdmg = 4 }
+
 -- Tree with the most points, or nil before any are spent.
 function S.TopTree(points)
 	local best, most = nil, 0
@@ -142,6 +145,10 @@ function S.Resolve(state)
 	local class = state.class or "WARRIOR"
 	local trees = S.SPECS[class]
 	local override = state.styleOverride
+	if override == "offtank" then
+		return { class = class, tree = S.TopTree(state.talents) or 2, label = "Arms or Fury tank", weights = S.OFF_TANK, food = "Strength food", foods = STR_FOOD,
+			guide = "Threat and survival weights", override = override }
+	end
 	if override and S.STYLE_WEIGHTS[override] then
 		local tree = S.STYLE_TREE[override][class]
 		if override == "tank" and class == "DRUID" then
@@ -178,6 +185,8 @@ function S.Weight(weights, k)
 	if k == "scrit" and weights.scrit == nil then
 		return ((weights.sd or 0) > 0) and (weights.crit or 0) or 0
 	end
+	-- a flask's pool of mana: healers live off it, others would rather hit harder
+	if k == "mana" then return math.max((weights.mp5 or 0) * 0.02, (weights.heal or 0) * 0.15) end
 	if k == "acrit" then return math.max(weights.crit or 0, S.Weight(weights, "scrit")) end
 	if k == "mcrit" then return weights.mcrit or weights.crit or 0 end -- melee only (Elemental Sharpening Stone)
 	return weights[k] or 0
@@ -208,9 +217,9 @@ end
 
 local LABEL = { str = "Strength", agi = "Agility", ap = "Attack Power", sta = "Stamina", int = "Intellect", spi = "Spirit",
 	sd = "Spell Power", heal = "healing", crit = "% crit", armor = "Armor", hp = "maximum health", mp5 = "mana every 5 sec",
-	wdmg = "weapon damage" }
+	wdmg = "weapon damage", mana = "maximum mana" }
 local CRIT = { crit = "% melee and ranged crit", scrit = "% spell crit", acrit = "% crit", mcrit = "% melee crit" }
-local ORDER = { "str", "agi", "ap", "sd", "heal", "int", "spi", "sta", "crit", "mcrit", "scrit", "acrit", "armor", "hp", "mp5", "wdmg" }
+local ORDER = { "str", "agi", "ap", "sd", "heal", "int", "spi", "sta", "crit", "mcrit", "scrit", "acrit", "armor", "hp", "mana", "mp5", "wdmg" }
 
 -- "+20 Attack Power", "+25 Agility, +10 Stamina", "+1% crit"
 function S.StatText(stats)
@@ -222,19 +231,44 @@ function S.StatText(stats)
 	return table.concat(out, ", ")
 end
 
--- What top raiders of this spec have on when a boss fight starts (Usage.lua, from Warcraft Logs).
--- spec: what S.Resolve returned. Returns its counts, or nil.
-function S.Top(spec)
+-- What players of this spec have on when a fight starts (Usage.lua, from Warcraft Logs).
+-- spec: what S.Resolve returned. goal: "raid" (top raiders) or "dungeon" (recent endgame runs).
+-- Too few of your spec in the dungeon logs: everyone who plays the same role.
+S.ENOUGH = 8
+local PLAY = { melee = "who fight in melee", ranged = "who fight at range", caster = "who cast damage spells", healer = "who heal", tank = "who tank" }
+function S.Top(spec, goal)
 	local top = spec and ns.Data.TOP
+	goal = goal == "dungeon" and "dungeon" or "raid"
+	local tree = spec and ((spec.override == "tank" and spec.class == "DRUID" or spec.override == "offtank") and "tank" or spec.tree)
+	local mine
 	for _, s in ipairs(top and top.specs or {}) do
-		local tree = (spec.class == "DRUID" and spec.override == "tank") and "tank" or spec.tree
-		if s.class == spec.class and s.tree == tree then return s end
+		if s.where == goal and s.class == spec.class and s.tree == tree then mine = s end
 	end
+	if (mine and mine.n >= S.ENOUGH) or not top then return mine, "of your spec" end
+	local style = ns.Camp and ns.Camp.StyleFromTalents
+	if not style then return mine, "of your spec" end
+	local function role(class, t) return t == "tank" and "tank" or style(class, { [t or 1] = 1 }) end
+	local want, sum = role(spec.class, tree), { n = 0, items = {}, food = {}, other = {} }
+	local others = {}
+	for _, s in ipairs(top.specs) do
+		if s.where == goal and role(s.class, s.tree) == want then
+			sum.n = sum.n + s.n
+			for k, n in pairs(s.items) do sum.items[k] = (sum.items[k] or 0) + n end
+			for k, n in pairs(s.food) do sum.food[k] = (sum.food[k] or 0) + n end
+			for _, o in ipairs(s.other) do others[o[1]] = (others[o[1]] or 0) + o[2] end
+		end
+	end
+	for name, n in pairs(others) do sum.other[#sum.other + 1] = { name, n } end
+	table.sort(sum.other, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
+	if sum.n == 0 then return mine, "of your spec" end
+	return sum, PLAY[want]
 end
+S.WHO = { raid = "top raiders", dungeon = "players in recent endgame dungeons" }
 
--- "12 of 15 top Fury Warriors have this on at a boss pull", or nil when it is not in the logs.
-function S.TopText(o, spec)
-	local s = S.Top(spec)
+-- "12 of 15 top raiders of your spec have this on ...", or nil when it is not in the logs.
+function S.TopText(o, spec, goal)
+	goal = goal == "dungeon" and "dungeon" or "raid"
+	local s, whose = S.Top(spec, goal)
 	if not s or not o.item then return nil end
 	local n, what = s.items[o.item], "this"
 	if not n then
@@ -243,17 +277,5 @@ function S.TopText(o, spec)
 		end
 	end
 	if not n then return nil end
-	return ("%d of %d top raiders of your spec have %s on at a boss pull (level 60, Warcraft Logs, %s)."):format(n, s.n, what, ns.Data.TOP.read)
-end
-
--- The whole list, most used first: { { text, n, item }, ... }. Used by at least a fifth of them.
-function S.TopList(spec)
-	local s, out = S.Top(spec), {}
-	if not s then return out, 0 end
-	local function add(text, n, item) if n * 5 >= s.n then out[#out + 1] = { text = text, n = n, item = item } end end
-	for id, n in pairs(s.items) do add(ns.Data.ItemName(id) or ("item " .. id), n, id) end
-	for k, n in pairs(s.food) do add((LABEL[k] or (k == "acrit" and "Crit") or "Other") .. " food", n) end
-	for _, o in ipairs(s.other) do add(o[1], o[2]) end
-	table.sort(out, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.text < b.text end)
-	return out, s.n
+	return ("%d of %d %s %s have %s on (level 60, Warcraft Logs, %s)."):format(n, s.n, S.WHO[goal], whose, what, ns.Data.TOP.read)
 end

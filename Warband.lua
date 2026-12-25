@@ -198,7 +198,7 @@ end
 
 -- ---------------------------------------------------------------- what this character should carry
 
-local function defaultQty(g) return g.optional and 5 or 10 end
+local function defaultQty(g) return g.qty or (g.optional and 5 or 10) end
 
 function W.Prefs()
 	local book, me = W.Book(), W.Me()
@@ -235,6 +235,10 @@ function W.UpdateTargets(chars)
 				local row = { id = g.key, label = g.label, group = g, best = best, budget = budget,
 					choice = p.choice or "auto", qty = p.qty or defaultQty(g) }
 				row.pick = not prefs.off and row.qty > 0 and R.Choose(row.choice, best, budget, canGet) or nil
+				-- while questing, only extras your characters have or can make; anything you set yourself stays
+				if row.pick and state.goal == "quest" and g.optional and not prefs[g.key] and not canGet(row.pick.item) then
+					row.pick, row.questing = nil, true
+				end
 				rows[#rows + 1] = row
 				byKey[g.key] = row
 			end

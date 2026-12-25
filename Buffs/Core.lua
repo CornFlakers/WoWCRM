@@ -16,6 +16,7 @@ function ns.InitDB(db)
 	db.settings = type(db.settings) == "table" and db.settings or {}
 	for k, v in pairs(DEFAULTS) do if db.settings[k] == nil then db.settings[k] = v end end
 	db.specs = type(db.specs) == "table" and db.specs or {} -- [character] = talent tree 1-3, or "tank" (Feral)
+	db.goals = type(db.goals) == "table" and db.goals or {} -- [character] = "quest", "dungeon" or "raid"
 	db.muted = type(db.muted) == "table" and db.muted or {}
 	db.bank = type(db.bank) == "table" and db.bank or {}
 	db.bankSeen = type(db.bankSeen) == "table" and db.bankSeen or {}
@@ -80,6 +81,25 @@ local function access(id)
 	return made and made[1].learned and 1 or 2
 end
 
+-- Who of your characters can make it.
+local function maker(id)
+	local made = ns.RecipeIndex().byOutput[id]
+	return made and made[1].learned and made[1].who or nil
+end
+
+-- What you are doing, when you have not said: the kind of place you are in; else questing until the
+-- level cap, and dungeons at it.
+function ns.AutoGoal()
+	local _, kind = G.try(G.fn("IsInInstance"))
+	if kind == "raid" then return "raid" elseif kind == "party" then return "dungeon" end
+	return G.Level() < G.MaxLevel() and "quest" or "dungeon"
+end
+
+function ns.SetGoal(goal)
+	ns.db.goals[G.MyName()] = goal
+	ns.Refresh()
+end
+
 local function snapshotBank()
 	if not bankOpen then return end
 	local me, snap = G.MyName(), {}
@@ -99,9 +119,12 @@ function ns.State()
 	local talents = G.TalentPoints()
 	-- a spec this character was told to use wins over talents and /crm buffs style
 	local spec = ns.db.specs[me]
-	if spec == "tank" then override = "tank" elseif spec then override, talents = nil, { [spec] = 1 } end
+	if spec == "tank" then override = G.Class() == "WARRIOR" and "offtank" or "tank" elseif spec then override, talents = nil, { [spec] = 1 } end
 	return {
 		specChoice = spec,
+		goal = ns.db.goals[me] or ns.AutoGoal(),
+		goalChoice = ns.db.goals[me],
+		maker = maker,
 		me = me,
 		class = G.Class(),
 		level = G.Level(),
@@ -139,6 +162,7 @@ function ns.SpecChoices()
 	local class, out = G.Class(), {}
 	for i, name in ipairs(ns.Spec.TREES[class] or {}) do out[i] = { i, name } end
 	if class == "DRUID" then out[#out + 1] = { "tank", "Feral tank" } end
+	if class == "WARRIOR" then out[#out + 1] = { "tank", "Off-spec tank" } end
 	return out
 end
 
@@ -370,6 +394,13 @@ function ns.Slash(msg)
 		else
 			ns.Print("/crm buffs spec auto, " .. table.concat(names, ", "))
 		end
+	elseif cmd == "goal" then
+		if arg == "auto" or arg == "quest" or arg == "dungeon" or arg == "raid" then
+			ns.SetGoal(arg ~= "auto" and arg or nil)
+			ns.Print("goal: " .. arg .. ".")
+		else
+			ns.Print("/crm buffs goal auto, quest, dungeon or raid")
+		end
 	elseif cmd == "lock" then
 		ns.db.settings.locked = not ns.db.settings.locked
 		ns.Print("reminders " .. (ns.db.settings.locked and "locked in place." or "can be dragged."))
@@ -390,6 +421,7 @@ function ns.Slash(msg)
 		ns.Print("/crm buffs - open the window; /crm buffs buffs - reminders on/off; /crm buffs get - \"worth getting\" on the strip on/off;")
 		ns.Print("/crm buffs extras - elixirs and scrolls on/off; /crm buffs camp - camp buffs on the strip on/off;")
 		ns.Print("/crm buffs spec <name> or auto - which spec you play, for the best picks;")
+		ns.Print("/crm buffs goal auto|quest|dungeon|raid - what you are preparing for;")
 		ns.Print("/crm buffs style auto|tank|melee|ranged|caster|healer - how you play, for the best camp buffs;")
 		ns.Print("/crm buffs mute <name> or unmute <name>; /crm buffs lock; /crm buffs reset; /crm buffs check. Names: " .. groupKeys())
 	end

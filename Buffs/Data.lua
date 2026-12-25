@@ -19,10 +19,14 @@
 --            (1,233 players, December 2026) nobody had Mongoose and the Owl on together either;
 --            nobody used Ferocity at all, so that it replaces both of its stats is an assumption.
 --   classes  only for these classes (classFile names)
+--   goals    only for these goals ({ raid = true }); see B.Path
+--   qty      how many to keep in stock, when not the usual number
+--   logsOnly shown only in the full set when players use it: its worth is not a stat we can weigh
 --   optional an extra (elixirs, scrolls): reminded only when it is in your bags
 --   food     the Well Fed group: any Well Fed food you carry counts too (see Game.lua)
 --   options  what gives it: { item = id, name, level, stats, weapon, classes, source }
 --                        or { spell = name, id = spell id, level, stats, talent, classes }
+--            bop = true: it binds to you, so it is never something to buy or have mailed
 --            stats are what it gives; Spec.lua turns them into a score for your spec.
 local _, crm = ...
 local ns = crm.BuffTool or { crm = crm }
@@ -43,6 +47,8 @@ local AL = "Alchemists make these; also on the Auction House"
 D.COOK = "Cooking (a trainer or vendor recipe, or caught and cooked fish); also on the Auction House"
 local SC = "Found as loot from humanoids; also on the Auction House"
 local PO = "Make them with your Poisons skill; reagents from poison vendors in rogue areas"
+
+local JU = "Turn in E'ko from Winterspring's creatures to Witch Doctor Mau'ari in Everlook; it binds to you"
 
 local function weaponOptions()
 	return {
@@ -275,7 +281,10 @@ D.GROUPS = {
 		{ item = 2454, name = "Elixir of Minor Strength", level = 1, stats = { str = 4 } },
 		{ item = 3391, name = "Elixir of Ogre Strength", level = 20, stats = { str = 8 } },
 		{ item = 9206, name = "Elixir of Greater Strength", level = 48, stats = { str = 25 } },
+		{ item = 250349, name = "Elixir of Strength", level = 45, stats = { str = 10 } },
 		{ item = 250351, name = "Elixir of the Grizzly", level = 55, stats = { str = 25, crit = 2 } },
+		-- of 290 raiders on Greater Strength and 125 on Juju Power, none had both
+		{ item = 12451, name = "Juju Power", level = 55, bop = true, stats = { str = 30 }, source = JU },
 	}, { eitherOr = { "sstr" } }),
 	elixirs("ferocity", "Elixir of Ferocity", {
 		{ item = 250350, name = "Elixir of Ferocity", level = 55, stats = { str = 18, agi = 18 } },
@@ -326,6 +335,7 @@ D.GROUPS = {
 		{ item = 3825, name = "Elixir of Lesser Fortitude", level = 25, stats = { hp = 120 } },
 		{ item = 250334, name = "Elixir of Fortitude", level = 45, stats = { hp = 200 } },
 		{ item = 250335, name = "Elixir of Greater Fortitude", level = 55, stats = { hp = 400 } },
+		{ item = 250329, name = "Elixir of the Phalanx", level = 55, stats = { hp = 400, armor = 500 }, eitherOr = { "def" } },
 	}),
 	elixirs("def", "Armor elixir", {
 		{ item = 5997, name = "Elixir of Minor Defense", level = 1, stats = { armor = 50 } },
@@ -333,6 +343,30 @@ D.GROUPS = {
 		{ item = 8951, name = "Elixir of Defense", level = 29, stats = { armor = 250 } },
 		{ item = 13445, name = "Elixir of Greater Defense", level = 43, stats = { armor = 450 } },
 	}, { eitherOr = { "sprot" } }),
+	elixirs("flask", "Flask", { -- one at a time
+		{ item = 13510, name = "Flask of the Titans", level = 50, stats = { hp = 1200 } },
+		{ item = 13511, name = "Flask of Distilled Wisdom", level = 50, stats = { mana = 2000 } },
+		{ item = 13512, name = "Flask of Supreme Power", level = 50, stats = { sd = 150 } },
+		{ item = 274274, name = "Flask of Natural Aggression", level = 55, stats = { sta = 30, acrit = 2 } }, -- the crit only in Hyjal and the Barrow Deeps
+	}, { goals = { raid = true }, qty = 1 }),
+	elixirs("firewater", "Winterfall Firewater", {
+		{ item = 12820, name = "Winterfall Firewater", level = 45, stats = { ap = 35 }, source = "Dropped by the Winterfall furbolgs in Winterspring; also on the Auction House" },
+	}, { goals = { dungeon = true, raid = true } }),
+	elixirs("jujumight", "Juju Might", {
+		{ item = 12460, name = "Juju Might", level = 55, bop = true, stats = { ap = 40 }, source = JU },
+	}, { goals = { dungeon = true, raid = true } }),
+	elixirs("drink", "Drink", {
+		{ item = 21151, name = "Rumsey Rum Black Label", level = 1, stats = { sta = 15 }, source = "Fished up; also on the Auction House" },
+		{ item = 18269, name = "Gordok Green Grog", level = 1, bop = true, stats = { sta = 10 }, source = "Sold in Dire Maul North after a tribute run" },
+		{ item = 18284, name = "Kreeg's Stout Beatdown", level = 1, bop = true, stats = { spi = 25 }, source = "Sold in Dire Maul North after a tribute run" },
+	}, { goals = { dungeon = true, raid = true } }),
+	elixirs("arthas", "Gift of Arthas", {
+		{ item = 9088, name = "Gift of Arthas", level = 38 },
+	}, { logsOnly = true }),
+	elixirs("troll", "Troll's Blood", {
+		{ item = 20004, name = "Major Troll's Blood Elixir", level = 53 },
+		{ item = 3826, name = "Troll's Blood Elixir", level = 26 },
+	}, { logsOnly = true }),
 	scrolls("sagi", "Agility", "agi", { { 3012, 10, 5 }, { 1477, 25, 9 }, { 4425, 40, 13 }, { 10309, 55, 17 } }),
 	scrolls("sstr", "Strength", "str", { { 954, 10, 5 }, { 2289, 25, 9 }, { 4426, 40, 13 }, { 10310, 55, 17 } }, { "Blessing of Might", "Greater Blessing of Might" }),
 	scrolls("ssta", "Stamina", "sta", { { 1180, 5, 4 }, { 1711, 20, 8 }, { 4422, 35, 12 }, { 10307, 50, 16 } }, { "Power Word: Fortitude", "Prayer of Fortitude" }),
@@ -371,6 +405,9 @@ local function option(id)
 	return byItem[id]
 end
 function D.ItemName(id) local e = option(id); return e and e.o.name end
+function D.GroupOf(id)
+	for _, g in ipairs(D.GROUPS) do for _, o in ipairs(g.options) do if o.item == id then return g, o end end end
+end
 function D.FoodStats(id) local e = option(id); return e and e.food and e.o.stats or nil end
 
 -- Buffs that a place gives you: shown as "zone bonus" lines when you have them.

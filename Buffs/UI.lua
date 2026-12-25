@@ -127,6 +127,7 @@ end
 
 -- ---------------------------------------------------------------- reminder strip
 local strip, rows, getHead, getRows, campRow
+local win, content, lines = nil, nil, {} -- the window, built further down
 
 local function savePoint()
 	local p, _, rp, x, y = strip:GetPoint()
@@ -357,6 +358,12 @@ local function updateStrip(results)
 	strip:EnableMouse(not ns.db.settings.locked)
 end
 
+-- Is there anything on screen to keep current?
+function UI.Wanted()
+	if win and win:IsShown() then return true end
+	return ns.db.settings.strip and (ns.snoozeUntil or 0) <= (G.try(G.fn("GetTime")) or 0) or false
+end
+
 function UI.EnterCombat()
 	if strip then strip:Hide() end
 end
@@ -364,7 +371,6 @@ end
 function UI.LeaveCombat() end
 
 -- ---------------------------------------------------------------- the window
-local win, content, lines = nil, nil, {}
 
 local function line(i)
 	local l = lines[i]

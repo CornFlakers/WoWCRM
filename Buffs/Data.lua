@@ -14,6 +14,7 @@
 --   kind     "weapon" (temporary weapon enchant on slot), "aura" (a buff on you), "tracking"
 --   auras    buff names that count as having it (item use-spell names are added at runtime)
 --   blockedBy  buff names that already cover this one (they do not stack)
+--   eitherOr  key of a group it cannot be combined with: use one or the other
 --   classes  only for these classes (classFile names)
 --   optional an extra (elixirs, scrolls): reminded only when it is in your bags
 --   food     the Well Fed group: any Well Fed food you carry counts too (see Game.lua)
@@ -272,7 +273,7 @@ D.GROUPS = {
 		{ item = 3391, name = "Elixir of Ogre Strength", level = 20, stats = { str = 8 } },
 		{ item = 9206, name = "Elixir of Greater Strength", level = 48, stats = { str = 25 } },
 		{ item = 250351, name = "Elixir of the Grizzly", level = 55, stats = { str = 25, crit = 2 } },
-	}),
+	}, { eitherOr = "sstr" }), -- a Strength elixir and a Strength scroll do not work together
 	elixirs("ferocity", "Elixir of Ferocity", {
 		{ item = 250350, name = "Elixir of Ferocity", level = 55, stats = { str = 18, agi = 18 } },
 	}),

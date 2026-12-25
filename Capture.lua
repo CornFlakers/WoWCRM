@@ -39,7 +39,7 @@ local function readSide(getLink, getInfo, priced)
 end
 
 ns.On("TRADE_SHOW", function()
-	local name, second = UnitName("NPC")
+	local name, second = ns.UnitName("NPC")
 	trade = { valid = false, open = true }
 	if type(name) == "string" and name ~= "" then
 		trade.key = M.JoinName(name, second)
@@ -87,8 +87,8 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
 	end
 	local target
 	if service == "Summon" then
-		local n, second = UnitName("target")
-		if type(n) == "string" and n ~= "" and not (issecretvalue and issecretvalue(n)) and UnitIsPlayer("target") then
+		local n, second = ns.UnitName("target")
+		if type(n) == "string" and n ~= "" and UnitIsPlayer("target") then
 			target = U.Display(M.JoinName(n, second), DB.realm)
 		end
 	end
@@ -215,6 +215,8 @@ local function offerTrade(t)
 end
 
 ns.On("UI_INFO_MESSAGE", function(messageType, message)
+	if not trade.key then return end -- sent for every notice on screen; only a trade matters
+	if issecretvalue and (issecretvalue(messageType) or issecretvalue(message)) then return end
 	local complete = (LE_GAME_ERR_TRADE_COMPLETE and messageType == LE_GAME_ERR_TRADE_COMPLETE)
 		or (ERR_TRADE_COMPLETE and message == ERR_TRADE_COMPLETE)
 	if not complete or not ns.ready or not trade.valid or not trade.key then return end

@@ -25,6 +25,7 @@ Copy this folder into `World of Warcraft\_forever_\Interface\AddOns\` as `WoWCRM
 | `/crm add Name` | Add a contact |
 | `/crm reagents` | Turn double-click help in the profession window on or off |
 | `/crm reagents check` | Say which profession window this client has and whether WoW CRM is hooked into it |
+| `/crm errors` | List the errors WoW CRM caught this session |
 | `/crm probe` | Check how this client handles chat and mail |
 
 A typical session:

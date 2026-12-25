@@ -222,13 +222,42 @@ function B.EvaluateGroup(g, state)
 	return r
 end
 
+-- Two groups that cannot be combined (a Strength elixir and a Strength scroll). With one on, the
+-- other counts as covered. With neither, only the better choice is suggested: what you can use
+-- now before what is elsewhere, before what you would have to get; then whichever gives more.
+local NEAR = { ready = 3, elsewhere = 2, get = 1 }
+local function eitherOr(a, b, state)
+	if a.status == "muted" or b.status == "muted" then return end
+	if a.status == "active" or b.status == "active" then
+		local on, off = a, b
+		if a.status ~= "active" then on, off = b, a end
+		if off.status ~= "active" then off.status, off.coveredBy, off.get, off.better = "covered", on.group.label, nil, nil end
+		return
+	end
+	local na, nb = NEAR[a.status], NEAR[b.status]
+	if not na or not nb then return end -- one is covered by a class buff: the other stands alone
+	local function best(r)
+		local o = r.pick and r.pick.option or r.get
+		return o and value(o, r.group, state) or 0
+	end
+	local win, lose = a, b
+	if nb > na or (nb == na and best(b) > best(a)) then win, lose = b, a end
+	-- something clearly better to go and get may stay on the shopping list
+	if lose.status == "get" and win.status ~= "get" and best(lose) > best(win) * 1.1 then return end
+	lose.status, lose.insteadUse, lose.get, lose.better = "covered", win.group.label, nil, nil
+end
+
 function B.Evaluate(state, groups)
 	if not state.spec then state.spec = Spec.Resolve(state) end
 	if not state.weights then state.weights = state.spec.weights end
-	local out = {}
+	local out, byKey = {}, {}
 	for _, g in ipairs(groups or D.GROUPS) do
 		local r = B.EvaluateGroup(g, state)
-		if r then out[#out + 1] = r end
+		if r then out[#out + 1] = r; byKey[g.key] = r end
+	end
+	for _, r in ipairs(out) do
+		local other = r.group.eitherOr and byKey[r.group.eitherOr]
+		if other then eitherOr(r, other, state) end
 	end
 	return out
 end
@@ -268,6 +297,7 @@ B.OptionName = optionName
 function B.Describe(r)
 	local g, p = r.group, r.pick
 	if r.status == "active" then return g.label .. ": active" end
+	if r.insteadUse then return g.label .. ": does not combine with " .. r.insteadUse .. ", the better choice now" end
 	if r.status == "covered" then return g.label .. ": covered by " .. r.coveredBy end
 	if r.status == "muted" then return g.label .. ": muted" end
 	if r.status == "ready" then

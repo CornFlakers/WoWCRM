@@ -1149,6 +1149,31 @@ do
 	eq(ok, true, "an event this client does not have is skipped")
 end
 
+-- a hidden trade partner or notice is ignored; an error is caught, said once and counted
+do
+	eq(ns.lastError, nil, "no errors were caught up to here")
+	local real, was = UnitName, npcName
+	UnitName = function() return SECRET, SECRET end
+	fire("TRADE_SHOW")
+	eq(ns.MyName(), "Seller", "your own name is remembered while the game hides it")
+	UnitName = real
+	fire("TRADE_SHOW")
+	fire("UI_INFO_MESSAGE", SECRET, SECRET)
+	fire("TRADE_CLOSED")
+	eq(ns.lastError, nil, "hidden names and notices raise nothing")
+	local before, ran = #printed, false
+	ns.On("TEST_BOOM", function() error("boom") end)
+	for _ = 1, 50 do fire("TEST_BOOM") end
+	eq(#printed, before + 1, "fifty errors are said once")
+	eq(DB.db.errors[1].count, 50, "and counted")
+	eq(DB.db.errors[1].where, "TEST_BOOM", "with where")
+	eq(ns.Guard("fine", function(a, b) ran = a + b end, 1, 2) and ran, 3, "arguments get through")
+	SlashCmdList.WOWCRM("errors")
+	eq(printed[#printed]:find("TEST_BOOM, 50 times", 1, true) ~= nil, true, "/crm errors lists them")
+	DB.db.errors, ns.lastError = nil, nil
+	while #printed > before do table.remove(printed) end -- the staged error, not a real one
+end
+
 -- the bundled buff reminders: on by default, said once, switched off and on from Options
 do
 	local BT = ns.BuffTool
@@ -1256,6 +1281,8 @@ do
 	GetTradeTargetItemLink, GetTradeTargetItemInfo, GetSpellInfo, UnitClass = realLink, realInfo, nil, nil
 	npcName, npcSecond = "Buyer", nil
 end
+
+eq(ns.lastError, nil, "no errors were caught for the rest of the session")
 
 -- the add-on must not leak names into the game's shared global space
 local allowed = {

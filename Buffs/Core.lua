@@ -24,6 +24,43 @@ end
 -- ---------------------------------------------------------------- the buff check
 local bankOpen = false
 
+-- Reading every other character's bags and bank is the slow part, and they do not change while
+-- you play this one, so that is done at most once a minute. Counts of your own bags and bank are
+-- asked of the game once per item per look.
+local STOCK_SECONDS = 60
+local stock, stockAt
+local bagCounts, bankCounts = {}, {}
+function ns.ForgetStock() stock = nil end
+
+local function bagCount(id)
+	local n = bagCounts[id]
+	if not n then n = G.BagCount(id); bagCounts[id] = n end
+	return n
+end
+local function bankCount(id)
+	local n = bankCounts[id]
+	if not n then n = G.BankCount(id); bankCounts[id] = n end
+	return n
+end
+
+local function currentStock(me)
+	bagCounts, bankCounts = {}, {}
+	local now = G.try(G.fn("GetTime")) or 0
+	if not stock or now - stockAt > STOCK_SECONDS then
+		stockAt = now
+		stock = Stock.Collect({
+			me = me,
+			guid = G.try(G.fn("UnitGUID"), "player"),
+			bags = bagCount,
+			bank = bankCount,
+			savedBank = ns.db.bank[me],
+			mastercraft = rawget(_G, "MastercraftDB"),
+			brother = rawget(_G, "BrotherBags"),
+		})
+	end
+	return stock
+end
+
 local function snapshotBank()
 	if not bankOpen then return end
 	local me, snap = G.MyName(), {}
@@ -32,20 +69,12 @@ local function snapshotBank()
 		if n > 0 then snap[id] = n end
 	end
 	ns.db.bank[me] = snap
+	ns.ForgetStock()
 	ns.db.bankSeen[me] = time and time() or 0
 end
 
 function ns.State()
 	local me = G.MyName()
-	local stock = Stock.Collect({
-		me = me,
-		guid = G.try(G.fn("UnitGUID"), "player"),
-		bags = G.BagCount,
-		bank = G.BankCount,
-		savedBank = ns.db.bank[me],
-		mastercraft = rawget(_G, "MastercraftDB"),
-		brother = rawget(_G, "BrotherBags"),
-	})
 	local auras, auraIds = G.Auras()
 	local override = ns.Camp.STYLE_ORDER[ns.db.settings.style] and ns.db.settings.style or nil
 	local talents = G.TalentPoints()
@@ -63,7 +92,7 @@ function ns.State()
 		known = G.Known,
 		itemLevel = G.ItemLevel,
 		itemSpell = G.ItemSpell,
-		stock = stock,
+		stock = currentStock(me),
 		muted = ns.db.muted,
 		extras = ns.db.settings.extras,
 		maxLevel = G.MaxLevel(),
@@ -111,9 +140,12 @@ function ns.Safe(where, f, ...)
 	return ok
 end
 
+local dirty, sinceDirty, sinceRefresh = false, 0, 0
+
 local function refresh()
 	if not ns.ready then return end
 	if G.InCombat() then return end -- secure buttons cannot change in combat; the strip is hidden then
+	dirty, sinceRefresh = false, 0
 	ns.state = ns.State()
 	ns.results = B.Evaluate(ns.state)
 	ns.camp = ns.Camp.Evaluate(ns.state)
@@ -121,8 +153,10 @@ local function refresh()
 end
 function ns.Refresh() ns.Safe("refresh", refresh) end
 
-local dirty, sinceDirty, sinceFull = false, 0, 0
-function ns.Dirty() dirty = true; sinceDirty = 0 end
+-- Something changed: look again in a moment, together with whatever else changes meanwhile.
+function ns.Dirty()
+	if not dirty then dirty, sinceDirty = true, 0 end
+end
 
 -- ---------------------------------------------------------------- events
 local frame = CreateFrame("Frame")
@@ -139,12 +173,25 @@ frame:SetScript("OnEvent", function(_, event, ...)
 	if f and (ns.ready or event == "PLAYER_LOGIN") then ns.Safe(event, f, ...) end
 end)
 
+-- A full look happens only when something changed, at most once a second, and never in combat or
+-- while neither the reminders nor the window can be seen. Once a minute it looks regardless.
+local WAIT, GAP, WEAPON_EVERY, FULL_EVERY = 0.3, 1, 5, 60
+local step, sinceWeapon, weaponBuffs = 0, 0, nil
 frame:SetScript("OnUpdate", function(_, dt)
+	step = step + dt
+	if step < 0.1 then return end
+	dt, step = step, 0
 	if not ns.ready then return end
-	sinceDirty, sinceFull = sinceDirty + dt, sinceFull + dt
-	-- temporary weapon buffs run out without telling anyone, so look again every few seconds
-	if (dirty and sinceDirty > 0.3) or sinceFull > 5 then
-		dirty, sinceFull = false, 0
+	sinceDirty, sinceRefresh, sinceWeapon = sinceDirty + dt, sinceRefresh + dt, sinceWeapon + dt
+	if G.InCombat() or (ns.UI and not ns.UI.Wanted()) then dirty = true; return end
+	-- temporary weapon buffs run out without telling anyone, so check just that every few seconds
+	if sinceWeapon > WEAPON_EVERY then
+		sinceWeapon = 0
+		local now = G.WeaponBuffs()
+		if now ~= weaponBuffs then weaponBuffs, dirty = now, true end
+	end
+	if (dirty and sinceDirty > WAIT and sinceRefresh >= GAP) or sinceRefresh > FULL_EVERY then
+		dirty, sinceRefresh = false, 0
 		ns.Refresh()
 	end
 end)
@@ -168,13 +215,21 @@ end
 on("PLAYER_LOGIN", function() if ns.crm.BuffToolEnabled() then ns.Start() end end)
 
 local function aura(unit) if unit == "player" then ns.Dirty() end end
-on("UNIT_AURA", aura)
-on("UNIT_INVENTORY_CHANGED", aura)
-for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "MINIMAP_UPDATE_TRACKING",
-	"PLAYER_LEVEL_UP", "PLAYER_UPDATE_RESTING", "ZONE_CHANGED_NEW_AREA", "GET_ITEM_INFO_RECEIVED", "UPDATE_EXHAUSTION" }) do
+-- only your own: the game sends these for everyone around you, which adds up in a crowd
+local function onPlayer(event, f)
+	handlers[event] = f
+	pcall(frame.RegisterUnitEvent, frame, event, "player")
+end
+onPlayer("UNIT_AURA", aura)
+onPlayer("UNIT_INVENTORY_CHANGED", aura)
+for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "MINIMAP_UPDATE_TRACKING",
+	"PLAYER_LEVEL_UP", "PLAYER_UPDATE_RESTING", "ZONE_CHANGED_NEW_AREA", "UPDATE_EXHAUSTION" }) do
 	on(e, ns.Dirty)
 end
-on("BAG_UPDATE", function() snapshotBank(); ns.Dirty() end)
+-- sent once after a batch of bag changes; BAG_UPDATE comes once per bag
+on("BAG_UPDATE_DELAYED", function() snapshotBank(); ns.Dirty() end)
+-- every add-on's item lookups arrive here: only the ones this add-on asked for matter
+on("GET_ITEM_INFO_RECEIVED", function(id, ok) if G.ItemArrived(id, ok) then ns.Dirty() end end)
 on("SPELLS_CHANGED", function() G.ForgetSpellbook(); ns.Dirty() end)
 on("LEARNED_SPELL_IN_TAB", function() G.ForgetSpellbook(); ns.Dirty() end)
 on("BANKFRAME_OPENED", function() bankOpen = true; snapshotBank(); ns.Dirty() end)

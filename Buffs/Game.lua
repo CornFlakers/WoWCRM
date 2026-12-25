@@ -7,11 +7,18 @@ crm.BuffTool = ns
 local G = {}
 ns.Game = G
 
+local paths = {} -- "C_Item.GetItemCount" -> { "C_Item", "GetItemCount" }: split once, looked up often
 local function fn(path)
+	local parts = paths[path]
+	if not parts then
+		parts = {}
+		for part in path:gmatch("[^%.]+") do parts[#parts + 1] = part end
+		paths[path] = parts
+	end
 	local t = _G
-	for part in path:gmatch("[^%.]+") do
+	for i = 1, #parts do
 		if type(t) ~= "table" then return nil end
-		t = rawget(t, part)
+		t = rawget(t, parts[i])
 	end
 	return type(t) == "function" and t or nil
 end
@@ -26,6 +33,11 @@ local function try(f, ...)
 	-- a game call that returns nothing at all (an empty bag slot) still gives one nil, so
 	-- tonumber(try(...)) and the like never see "no value"
 	if r.n < 2 then return nil end
+	-- values this client hides from add-ons read as unknown: comparing one is an error
+	local hidden = rawget(_G, "issecretvalue")
+	if hidden then
+		for i = 2, r.n do if hidden(r[i]) then r[i] = nil end end
+	end
 	return unpack(r, 2, r.n)
 end
 G.try = try
@@ -61,10 +73,13 @@ function G.TalentPoints()
 end
 
 -- Your name. A name with a space in it ("Claire Paige") comes back from UnitName in two parts.
+local myName
 function G.MyName()
 	local n, second = try(fn("UnitName"), "player")
-	if type(second) == "string" and second ~= "" then return n .. " " .. second end
-	return n or "?"
+	if not n then return myName or "?" end
+	if type(second) == "string" and second ~= "" then n = n .. " " .. second end
+	myName = n
+	return n
 end
 
 -- ---------------------------------------------------------------- buffs on you
@@ -108,6 +123,12 @@ local function weaponInfo(slot, enchanted)
 		if equipLoc == "INVTYPE_SHIELD" or equipLoc == "INVTYPE_HOLDABLE" then return nil end
 	end
 	return { id = id, subclass = subclass, enchanted = enchanted and true or false }
+end
+
+-- Which hands have a temporary buff, as one number to compare: it runs out with no event.
+function G.WeaponBuffs()
+	local hasMain, _, _, _, hasOff = try(fn("GetWeaponEnchantInfo"))
+	return (hasMain and 1 or 0) + (hasOff and 2 or 0)
 end
 
 function G.Weapons()
@@ -181,7 +202,7 @@ function G.Tracking()
 		for i = 1, (tonumber(try(num)) or 0) do
 			local a, _, active = try(info, i)
 			if type(a) == "table" then
-				if a.active and a.name then out[a.name] = true end
+				if not secret(a.active) and not secret(a.name) and a.active and a.name then out[a.name] = true end
 			elseif a and active then
 				out[a] = true
 			end
@@ -208,11 +229,33 @@ function G.ItemName(id)
 	return name
 end
 
-function G.ItemLevel(id)
-	local name, _, _, _, minLevel = itemInfo(id)
-	if name then return tonumber(minLevel) end
+-- Each unknown item is asked for once a session. Asking again on every look, with every answer
+-- (even "no such item") causing another look, kept the add-on working flat out for nothing.
+local levels, asked, waiting, dead = {}, {}, {}, {}
+local function ask(id)
+	if asked[id] then return end
+	asked[id], waiting[id] = true, true
 	local req = fn("C_Item.RequestLoadItemDataByID")
 	if req then try(req, id) end
+end
+
+-- The game answered about an item. True when it is one we asked for and now know.
+function G.ItemArrived(id, ok)
+	if not id or not waiting[id] then return false end
+	waiting[id] = nil
+	if ok == false then dead[id] = true; return false end
+	return true
+end
+
+function G.ItemLevel(id)
+	if levels[id] then return levels[id] end
+	if dead[id] then return nil end
+	local name, _, _, _, minLevel = itemInfo(id)
+	if name then
+		levels[id] = tonumber(minLevel)
+		return levels[id]
+	end
+	ask(id)
 	return nil
 end
 
@@ -276,7 +319,7 @@ function G.BagFoods()
 							source = ns.Data.COOK, fromBags = true }
 					end
 					-- not known yet (item data still loading): try again next time
-					if text and G.ItemName(id) then foodCache[id] = f or false end
+					if dead[id] or (text and G.ItemName(id)) then foodCache[id] = f or false else ask(id) end
 				end
 				if f then out[#out + 1] = f end
 			end

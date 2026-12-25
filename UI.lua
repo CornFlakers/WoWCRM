@@ -711,7 +711,7 @@ AddTab("Contacts", function(p, tab)
 		tab.Select(key)
 	end), p, 132, 1)
 	At(Button(p, "Target", 62, function()
-		local n, second = UnitName("target")
+		local n, second = ns.UnitName("target")
 		if not n or not UnitIsPlayer("target") then UI.Msg("Target a player first.", true) return end
 		local key = M.JoinName(n, second)
 		local _, isNew = M.EnsureContact(key, U.Now())
@@ -875,7 +875,7 @@ AddTab("Opty", function(p, tab)
 	local who = At(Edit(p, 190), p, X + 70, 0)
 	At(Button(p, "Me", 44, function() SetEdit(who, Name(M.me)); tab.Refresh() end), p, X + 266, 1)
 	At(Button(p, "Target", 62, function()
-		local n, second = UnitName("target")
+		local n, second = ns.UnitName("target")
 		if not n or not UnitIsPlayer("target") then UI.Msg("Target a player first.", true) return end
 		SetEdit(who, Name(M.JoinName(n, second)))
 		tab.Refresh()
@@ -1784,7 +1784,7 @@ AddTab("Products", function(page, tab)
 		for name, cb in pairs(sourceChecks) do cb:SetChecked(enabled[name] and true or false) end
 		local held = ns.Inventory.Collect({
 			mastercraft = type(mc) == "table" and mc.inv or nil, guid = UnitGUID and UnitGUID("player"),
-			brother = rawget(_G, "BrotherBags"), name = UnitName("player"),
+			brother = rawget(_G, "BrotherBags"), name = (ns.UnitName("player")),
 		})
 		local countOf
 		countOf, partsOf = ns.Inventory.Counter(held, enabled, inBags, inBank)
@@ -1902,7 +1902,7 @@ AddTab("Products", function(page, tab)
 	-- Who you are talking to: your target, when it is another player.
 	local function targetInfo()
 		if not (UnitExists and UnitExists("target") and UnitIsPlayer and UnitIsPlayer("target")) then return nil end
-		local name = UnitName("target")
+		local name = ns.UnitName("target")
 		if type(name) ~= "string" then return nil end
 		local lvl = UnitLevel and U.Plain(UnitLevel("target"))
 		return name, (lvl and lvl > 0) and lvl or nil
@@ -2385,7 +2385,7 @@ do
 	local elapsed = 0
 	ticker:SetScript("OnUpdate", function(_, dt)
 		elapsed = elapsed + dt
-		if elapsed >= 1 then elapsed = 0; UI.CampaignTick() end
+		if elapsed >= 1 then elapsed = 0; ns.Guard("campaign", UI.CampaignTick) end
 	end)
 	UI.campaignTicker = ticker
 end
@@ -2480,7 +2480,7 @@ local function build()
 	local elapsed = 0
 	main:SetScript("OnUpdate", function(_, dt)
 		elapsed = elapsed + dt
-		if elapsed > 5 then elapsed = 0; refreshHeader() end
+		if elapsed > 5 then elapsed = 0; ns.Guard("window", refreshHeader) end
 	end)
 	UI.ApplyScale()
 end
@@ -2680,7 +2680,7 @@ local function buildBar()
 	local elapsed = 0
 	bar:SetScript("OnUpdate", function(_, dt)
 		elapsed = elapsed + dt
-		if elapsed > 1 then elapsed = 0; refreshBar() end
+		if elapsed > 1 then elapsed = 0; ns.Guard("quick-post bar", refreshBar) end
 	end)
 end
 

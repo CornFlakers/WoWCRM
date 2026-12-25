@@ -5,9 +5,61 @@ local U, DB, M = ns.Util, ns.DB, ns.Model
 ns.unsaved = 0
 ns.listeners = {}
 
+-- ---------------------------------------------------------------- errors
+-- An error in an event or a timer is caught here: said once in chat and kept in the saved data
+-- (WoWCRMDB.errors, this session only) with how often it happened, instead of raising the same
+-- game error every second. /crm errors lists them.
+local said = {}
+local function report(where, err, stack)
+	local msg = tostring(err)
+	ns.lastError = where .. ": " .. msg
+	local book = DB.db
+	if book then
+		book.errors = type(book.errors) == "table" and book.errors or {}
+		local found
+		for _, e in ipairs(book.errors) do if e.msg == msg then found = e end end
+		if found then found.count = found.count + 1
+		elseif #book.errors < 10 then
+			book.errors[#book.errors + 1] = { when = U.Now(), where = where, msg = msg, stack = stack, count = 1 }
+		end
+	end
+	if not said[msg] then
+		said[msg] = true
+		ns.Print("|cffff4444something went wrong (" .. where .. "): " .. msg .. "|r  (/crm errors shows it again)")
+	end
+end
+
+local current -- what is running, for the report
+local function caught(err)
+	local ds, stack = rawget(_G, "debugstack"), nil
+	if type(ds) == "function" then local ok, s = pcall(ds, 3, 10, 0); stack = ok and s or nil end
+	report(current or "?", err, stack)
+end
+
+-- Runs f(...), reporting an error instead of raising it.
+function ns.Guard(where, f, ...)
+	local before = current
+	current = where
+	local ok = xpcall(f, caught, ...)
+	current = before
+	return ok
+end
+
+-- A unit's name as the game gives it (one or two parts), or nil when the game hides it.
+function ns.UnitName(unit)
+	local n, second = UnitName(unit)
+	local hidden = rawget(_G, "issecretvalue")
+	if hidden then
+		if hidden(n) then return nil end
+		if hidden(second) then second = nil end
+	end
+	return n, second
+end
+
 -- Your own name. Two-part names may come back split in two, like a trade partner's.
 function ns.MyName()
-	local n, second = UnitName("player")
+	local n, second = ns.UnitName("player")
+	if not n then return M.me and (U.SplitKey(M.me)) or "?" end
 	if type(second) == "string" and second ~= "" and ns.ready and not M.KnownRealms()[(second:gsub("[%s%-]", ""))] then
 		return n .. " " .. second
 	end
@@ -184,6 +236,9 @@ ns.eventFrame = frame
 local handlers = {}
 ns.handlers = handlers
 
+-- Sent for everyone around you; only your own are wanted.
+local OWN_ONLY = { UNIT_SPELLCAST_SUCCEEDED = true }
+
 function ns.On(event, fn)
 	local old = handlers[event]
 	if old then
@@ -191,13 +246,17 @@ function ns.On(event, fn)
 	else
 		handlers[event] = fn
 		-- Some events exist only on some clients (CRAFT_SHOW is gone from this one).
-		pcall(frame.RegisterEvent, frame, event)
+		if OWN_ONLY[event] and frame.RegisterUnitEvent then
+			pcall(frame.RegisterUnitEvent, frame, event, "player")
+		else
+			pcall(frame.RegisterEvent, frame, event)
+		end
 	end
 end
 
 frame:SetScript("OnEvent", function(_, event, ...)
 	local h = handlers[event]
-	if h then h(...) end
+	if h then ns.Guard(event, h, ...) end
 end)
 
 -- Every couple of seconds: note whether the player is on the move, and show or hide the backup offer.
@@ -210,7 +269,7 @@ do
 		if not ns.ready then return end
 		local speed = GetUnitSpeed and U.Plain(GetUnitSpeed("player"))
 		if speed and speed > 0 then lastMoved = U.Now() end
-		updateSaveButton()
+		ns.Guard("backup reminder", updateSaveButton)
 	end)
 end
 
@@ -220,6 +279,7 @@ ns.On("PLAYER_LOGIN", function()
 	local function ask(f) if type(f) == "function" then local ok, v = pcall(f); if ok then return v end end end
 	local realm = DB.ResolveRealm(WoWCRMDB, ask(rawget(_G, "GetNormalizedRealmName")), ask(rawget(_G, "GetRealmName")))
 	WoWCRMDB = DB.Init(WoWCRMDB, realm)
+	WoWCRMDB.errors = nil -- a fresh list for this session
 	ns.ready = true
 	if DB.setAside then
 		ns.Print("the game gave a blank realm name for a while; what was saved in that time is kept aside as \"" .. DB.setAside .. "\" in your saved data.")
@@ -298,6 +358,10 @@ SlashCmdList["WOWCRM"] = function(msg)
 		ns.Notify()
 	elseif cmd == "probe" then
 		ns.Chat.Probe()
+	elseif cmd == "errors" then
+		local list = DB.db.errors or {}
+		if #list == 0 then ns.Print("no errors this session.") end
+		for i, e in ipairs(list) do ns.Print(("%d. (%s, %d times) %s"):format(i, e.where, e.count, e.msg)) end
 	elseif cmd == "buffs" then
 		ns.BuffToolSlash(rest)
 	elseif cmd == "follow" then
@@ -312,7 +376,7 @@ SlashCmdList["WOWCRM"] = function(msg)
 		DB.settings.reagentHelp = not DB.settings.reagentHelp
 		ns.Print("double-click help in the profession window is " .. (DB.settings.reagentHelp and "ON." or "OFF."))
 	else
-		ns.Print("commands: /crm, /crm follow, /crm watch, /crm campaign, /crm bar, /crm track [on|off], /crm add Name, /crm reagents [check], /crm probe")
+		ns.Print("commands: /crm, /crm follow, /crm watch, /crm campaign, /crm bar, /crm track [on|off], /crm add Name, /crm reagents [check], /crm errors, /crm probe")
 	end
 end
 

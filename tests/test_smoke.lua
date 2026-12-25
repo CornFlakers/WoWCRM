@@ -1301,6 +1301,11 @@ do
 		inv = { [ALT] = { bags = { [9206] = 2 } } },
 	}
 	W.ForgetRecipes()
+	local realTSM = rawget(_G, "TSM_API")
+	TSM_API = { GetCustomPriceValue = function() return nil, "No value for that item" end } -- what the real one says without a price
+	GetNumSkillLines = function() return 0, 0 end
+	W.Look(); UI.Show("Restock")
+	TSM_API, GetNumSkillLines = realTSM, nil
 	local look = W.Look()
 	eq(look.chars["Player-9-0003"], nil, "a character on another server cannot mail you")
 	eq(look.chars[ALT].name, "Eila", "a blank realm name does not hide your alt")

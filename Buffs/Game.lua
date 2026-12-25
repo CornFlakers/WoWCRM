@@ -31,7 +31,7 @@ local function try(f, ...)
 	local r = pack(pcall(f, ...))
 	if not r[1] then return nil end
 	-- a game call that returns nothing at all (an empty bag slot) still gives one nil, so
-	-- tonumber(try(...)) and the like never see "no value"
+	-- firstNumber(try(...)) and the like never see "no value"
 	if r.n < 2 then return nil end
 	-- values this client hides from add-ons read as unknown: comparing one is an error
 	local hidden = rawget(_G, "issecretvalue")
@@ -41,6 +41,10 @@ local function try(f, ...)
 	return unpack(r, 2, r.n)
 end
 G.try = try
+
+-- Only the first thing a game call returns. tonumber(f()) passes on the rest too, and takes a
+-- second one as a number base: TradeSkillMaster returns nil and a message, which is an error.
+local function firstNumber(v) return tonumber(v) end
 
 local function secret(v)
 	local f = fn("issecretvalue")
@@ -53,10 +57,10 @@ function G.Class()
 	return file or "WARRIOR"
 end
 
-function G.Level() return tonumber(try(fn("UnitLevel"), "player")) or 1 end
+function G.Level() return firstNumber(try(fn("UnitLevel"), "player")) or 1 end
 
 function G.MaxLevel()
-	return tonumber(try(fn("GetMaxPlayerLevel"))) or tonumber(rawget(_G, "MAX_PLAYER_LEVEL")) or 60
+	return firstNumber(try(fn("GetMaxPlayerLevel"))) or tonumber(rawget(_G, "MAX_PLAYER_LEVEL")) or 60
 end
 
 -- Points spent in each talent tree: { [tab] = points }. Old clients return
@@ -65,7 +69,7 @@ function G.TalentPoints()
 	local out = {}
 	local num, info = fn("GetNumTalentTabs"), fn("GetTalentTabInfo")
 	if not (num and info) then return out end
-	for tab = 1, (tonumber(try(num)) or 0) do
+	for tab = 1, (firstNumber(try(num)) or 0) do
 		local a, _, c, _, e = try(info, tab)
 		out[tab] = tonumber(type(a) == "number" and e or c) or 0
 	end
@@ -145,7 +149,7 @@ local function scanBook()
 	-- modern spellbook
 	local lines, lineInfo, itemName = fn("C_SpellBook.GetNumSpellBookSkillLines"), fn("C_SpellBook.GetSpellBookSkillLineInfo"), fn("C_SpellBook.GetSpellBookItemName")
 	if lines and lineInfo and itemName then
-		for l = 1, (tonumber(try(lines)) or 0) do
+		for l = 1, (firstNumber(try(lines)) or 0) do
 			local info = try(lineInfo, l)
 			if type(info) == "table" then
 				local first, n = info.itemIndexOffset or 0, info.numSpellBookItems or 0
@@ -160,7 +164,7 @@ local function scanBook()
 	local tabs, tabInfo = fn("GetNumSpellTabs"), fn("GetSpellTabInfo")
 	local oldName = fn("GetSpellBookItemName") or fn("GetSpellName")
 	if tabs and tabInfo and oldName then
-		for t = 1, (tonumber(try(tabs)) or 0) do
+		for t = 1, (firstNumber(try(tabs)) or 0) do
 			local _, _, offset, n = try(tabInfo, t)
 			for i = (offset or 0) + 1, (offset or 0) + (n or 0) do
 				local name = try(oldName, i, "spell")
@@ -199,7 +203,7 @@ function G.Tracking()
 	local num, info = fn("C_Minimap.GetNumTrackingTypes"), fn("C_Minimap.GetTrackingInfo")
 	if not (num and info) then num, info = fn("GetNumTrackingTypes"), fn("GetTrackingInfo") end
 	if num and info then
-		for i = 1, (tonumber(try(num)) or 0) do
+		for i = 1, (firstNumber(try(num)) or 0) do
 			local a, _, active = try(info, i)
 			if type(a) == "table" then
 				if not secret(a.active) and not secret(a.name) and a.active and a.name then out[a.name] = true end
@@ -288,7 +292,7 @@ local function tooltipText(id)
 	pcall(scanTip.ClearLines, scanTip)
 	if not pcall(scanTip.SetItemByID, scanTip, id) then return nil end
 	local out = {}
-	for i = 1, (tonumber(try(scanTip.NumLines, scanTip)) or 0) do
+	for i = 1, (firstNumber(try(scanTip.NumLines, scanTip)) or 0) do
 		local fs = rawget(_G, "WoWCRMBuffsScanTipTextLeft" .. i)
 		local t = fs and try(fs.GetText, fs)
 		if type(t) == "string" then out[#out + 1] = t end
@@ -306,8 +310,8 @@ function G.BagFoods()
 	local itemId = fn("C_Container.GetContainerItemID") or fn("GetContainerItemID")
 	if not (slots and itemId) then return out end
 	for bag = 0, 4 do
-		for slot = 1, (tonumber(try(slots, bag)) or 0) do
-			local id = tonumber(try(itemId, bag, slot))
+		for slot = 1, (firstNumber(try(slots, bag)) or 0) do
+			local id = firstNumber(try(itemId, bag, slot))
 			if id and not seen[id] then
 				seen[id] = true
 				local f = foodCache[id]
@@ -334,8 +338,8 @@ function G.Price(id)
 	local now = try(fn("GetTime")) or 0
 	local hit = prices[id]
 	if hit and now - hit.at < 300 then return hit.v end
-	local v = tonumber(try(fn("TSM_API.GetCustomPriceValue"), "dbmarket", "i:" .. id))
-		or tonumber(try(fn("Auctionator.API.v1.GetAuctionPriceByItemID"), "WoWCRMBuffs", id))
+	local v = firstNumber(try(fn("TSM_API.GetCustomPriceValue"), "dbmarket", "i:" .. id))
+		or firstNumber(try(fn("Auctionator.API.v1.GetAuctionPriceByItemID"), "WoWCRMBuffs", id))
 	if v and v <= 0 then v = nil end
 	prices[id] = { at = now, v = v }
 	return v
@@ -354,7 +358,7 @@ function G.ItemIcon(id)
 end
 
 local function count(id, bank)
-	return tonumber(try(fn("C_Item.GetItemCount") or fn("GetItemCount"), id, bank)) or 0
+	return firstNumber(try(fn("C_Item.GetItemCount") or fn("GetItemCount"), id, bank)) or 0
 end
 
 function G.BagCount(id) return count(id, false) end
@@ -366,7 +370,7 @@ function G.BankCount(id) return math.max(0, count(id, true) - count(id, false)) 
 function G.Resting() return try(fn("IsResting")) and true or false end
 
 function G.RestedXP()
-	local xp, max = tonumber(try(fn("GetXPExhaustion"))), tonumber(try(fn("UnitXPMax"), "player"))
+	local xp, max = firstNumber(try(fn("GetXPExhaustion"))), firstNumber(try(fn("UnitXPMax"), "player"))
 	return xp or 0, max or 0
 end
 

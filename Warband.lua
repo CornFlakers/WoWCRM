@@ -22,6 +22,10 @@ local function try(f, ...)
 	return (function(ok, ...) if ok then return ... end end)(pcall(f, ...))
 end
 
+-- Only the first thing a game call returns. tonumber(f()) passes on the rest too, and takes a
+-- second one as a number base: TradeSkillMaster returns nil and a message, which is an error.
+local function firstNumber(v) return tonumber(v) end
+
 function W.Book() return R.Book(DB.db) end
 function W.Me() return try(G("UnitGUID"), "player") end
 local function mastercraft() local m = rawget(_G, "MastercraftDB"); return type(m) == "table" and m or {} end
@@ -40,7 +44,7 @@ local function readSkills()
 		end
 	elseif G("GetNumSkillLines") then
 		local inside = false
-		for i = 1, tonumber(try(GetNumSkillLines)) or 0 do
+		for i = 1, firstNumber(try(GetNumSkillLines)) or 0 do
 			local name, header, _, rank = try(G("GetSkillLineInfo"), i)
 			if header then inside = name == rawget(_G, "TRADE_SKILLS") or name == rawget(_G, "SECONDARY_SKILLS")
 			elseif inside and type(name) == "string" then out[name], found = U.Plain(rank) or 0, true end
@@ -276,7 +280,7 @@ local function bagStacks(id)
 	local slots = G("C_Container.GetContainerNumSlots") or G("GetContainerNumSlots")
 	local info = G("C_Container.GetContainerItemInfo")
 	for bag = 0, 4 do
-		for slot = 1, tonumber(try(slots, bag)) or 0 do
+		for slot = 1, firstNumber(try(slots, bag)) or 0 do
 			local i = try(info, bag, slot)
 			if type(i) == "table" and i.itemID == id and not i.isLocked and not i.isBound then
 				out[#out + 1] = { bag = bag, slot = slot, n = i.stackCount or 1 }

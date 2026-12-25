@@ -221,3 +221,39 @@ function S.StatText(stats)
 	end
 	return table.concat(out, ", ")
 end
+
+-- What top raiders of this spec have on when a boss fight starts (Usage.lua, from Warcraft Logs).
+-- spec: what S.Resolve returned. Returns its counts, or nil.
+function S.Top(spec)
+	local top = spec and ns.Data.TOP
+	for _, s in ipairs(top and top.specs or {}) do
+		local tree = (spec.class == "DRUID" and spec.override == "tank") and "tank" or spec.tree
+		if s.class == spec.class and s.tree == tree then return s end
+	end
+end
+
+-- "12 of 15 top Fury Warriors have this on at a boss pull", or nil when it is not in the logs.
+function S.TopText(o, spec)
+	local s = S.Top(spec)
+	if not s or not o.item then return nil end
+	local n, what = s.items[o.item], "this"
+	if not n then
+		for k in pairs(ns.Data.FoodStats(o.item) or {}) do
+			if s.food[k] and s.food[k] > (n or 0) then n, what = s.food[k], LABEL[k] and LABEL[k] .. " food" or "food for crit" end
+		end
+	end
+	if not n then return nil end
+	return ("%d of %d top raiders of your spec have %s on at a boss pull (level 60, Warcraft Logs, %s)."):format(n, s.n, what, ns.Data.TOP.read)
+end
+
+-- The whole list, most used first: { { text, n, item }, ... }. Used by at least a fifth of them.
+function S.TopList(spec)
+	local s, out = S.Top(spec), {}
+	if not s then return out, 0 end
+	local function add(text, n, item) if n * 5 >= s.n then out[#out + 1] = { text = text, n = n, item = item } end end
+	for id, n in pairs(s.items) do add(ns.Data.ItemName(id) or ("item " .. id), n, id) end
+	for k, n in pairs(s.food) do add((LABEL[k] or (k == "acrit" and "Crit") or "Other") .. " food", n) end
+	for _, o in ipairs(s.other) do add(o[1], o[2]) end
+	table.sort(out, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.text < b.text end)
+	return out, s.n
+end

@@ -357,6 +357,19 @@ function D.ApplyLive(live)
 	end
 end
 
+local byItem
+local function option(id)
+	if not byItem then
+		byItem = {}
+		for _, g in ipairs(D.GROUPS) do
+			for _, o in ipairs(g.options) do if o.item then byItem[o.item] = { o = o, food = g.food } end end
+		end
+	end
+	return byItem[id]
+end
+function D.ItemName(id) local e = option(id); return e and e.o.name end
+function D.FoodStats(id) local e = option(id); return e and e.food and e.o.stats or nil end
+
 -- Buffs that a place gives you: shown as "zone bonus" lines when you have them.
 D.PLACE_AURAS = { "Cozy Fire", "Campfire", "Rested", "Well Rested" }
 

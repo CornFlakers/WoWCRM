@@ -61,6 +61,8 @@ function UI.ShowHow(owner, o, extra)
 	if o.stats and spec and state.weights then
 		list[#list + 1] = { ("Worth %d to a %s (ranked by what it gives you). %s recommend %s."):format(
 			math.floor(ns.Spec.Score(o.stats, state.weights) + 0.5), spec.label, spec.guide, spec.food), "dim" }
+		local top = ns.Spec.TopText(o, spec)
+		if top then list[#list + 1] = { top, "good" } end
 		if o.fromBags then list[#list + 1] = { "Found in your bags: its tooltip says it makes you Well Fed.", "dim" } end
 	end
 	for _, l in ipairs(H.Lines(o, { stock = state.stock, index = ns.RecipeIndex(), itemName = G.ItemName, known = G.Known, level = state.level })) do
@@ -584,6 +586,23 @@ local function updateWindow(results, state)
 		l.text:SetText(getText(r))
 		l:Show()
 		i, y = i + 1, y - 22
+	end
+	local used, of = ns.Spec.TopList(state and state.spec)
+	if #used > 0 then
+		y = y - 8
+		i, y = header(i, ("What the top %d raiders of your spec have on (level 60, Warcraft Logs, %s)"):format(of, D.TOP.read), y)
+		for _, u in ipairs(used) do
+			local l = line(i)
+			l:ClearAllPoints()
+			l:SetPoint("TOPLEFT", 0, y)
+			l.icon:SetTexture(u.item and G.ItemIcon(u.item) or QUESTION)
+			l.icon:Show()
+			l.mute:Hide()
+			l.option, l.extra = u.item and { item = u.item, name = u.text } or nil, nil
+			l.text:SetText(("%d of %d  %s"):format(u.n, of, u.text))
+			l:Show()
+			i, y = i + 1, y - 22
+		end
 	end
 	content:SetHeight(-y + 10)
 	win.shown = i - 1

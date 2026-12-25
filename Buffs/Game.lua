@@ -328,6 +328,27 @@ function G.BagFoods()
 	return out
 end
 
+-- What an item sells for on the auction house, from TradeSkillMaster or Auctionator, in copper.
+local prices = {}
+function G.Price(id)
+	local now = try(fn("GetTime")) or 0
+	local hit = prices[id]
+	if hit and now - hit.at < 300 then return hit.v end
+	local v = tonumber(try(fn("TSM_API.GetCustomPriceValue"), "dbmarket", "i:" .. id))
+		or tonumber(try(fn("Auctionator.API.v1.GetAuctionPriceByItemID"), "WoWCRMBuffs", id))
+	if v and v <= 0 then v = nil end
+	prices[id] = { at = now, v = v }
+	return v
+end
+
+function G.Money(copper)
+	if not copper then return nil end
+	copper = math.floor(copper + 0.5)
+	local g, s = math.floor(copper / 10000), math.floor(copper % 10000 / 100)
+	if g > 0 then return g .. "g" .. ((s > 0 and g < 10) and (" " .. s .. "s") or "") end
+	return s > 0 and (s .. "s") or (copper .. "c")
+end
+
 function G.ItemIcon(id)
 	return try(fn("C_Item.GetItemIconByID") or fn("GetItemIcon"), id)
 end

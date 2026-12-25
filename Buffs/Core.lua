@@ -15,6 +15,7 @@ function ns.InitDB(db)
 	db = type(db) == "table" and db or {}
 	db.settings = type(db.settings) == "table" and db.settings or {}
 	for k, v in pairs(DEFAULTS) do if db.settings[k] == nil then db.settings[k] = v end end
+	db.specs = type(db.specs) == "table" and db.specs or {} -- [character] = talent tree 1-3, or "tank" (Feral)
 	db.muted = type(db.muted) == "table" and db.muted or {}
 	db.bank = type(db.bank) == "table" and db.bank or {}
 	db.bankSeen = type(db.bankSeen) == "table" and db.bankSeen or {}
@@ -61,6 +62,24 @@ local function currentStock(me)
 	return stock
 end
 
+-- What your characters' profession scans say they can make. Reading them all takes a moment, so
+-- it is kept until a profession window closes, or ten minutes.
+local recipes, recipesAt
+function ns.RecipeIndex()
+	local now = G.try(G.fn("GetTime")) or 0
+	if not recipes or now - recipesAt > 600 then
+		recipes, recipesAt = ns.Howto.Index(rawget(_G, "MastercraftDB")), now
+	end
+	return recipes
+end
+
+-- How easy an item is to come by: 0 one of your characters has it, 1 one can make it, 2 neither.
+local function access(id)
+	if #Stock.Find(stock, id) > 0 then return 0 end
+	local made = ns.RecipeIndex().byOutput[id]
+	return made and made[1].learned and 1 or 2
+end
+
 local function snapshotBank()
 	if not bankOpen then return end
 	local me, snap = G.MyName(), {}
@@ -78,7 +97,11 @@ function ns.State()
 	local auras, auraIds = G.Auras()
 	local override = ns.Camp.STYLE_ORDER[ns.db.settings.style] and ns.db.settings.style or nil
 	local talents = G.TalentPoints()
+	-- a spec this character was told to use wins over talents and /crm buffs style
+	local spec = ns.db.specs[me]
+	if spec == "tank" then override = "tank" elseif spec then override, talents = nil, { [spec] = 1 } end
 	return {
+		specChoice = spec,
 		me = me,
 		class = G.Class(),
 		level = G.Level(),
@@ -93,12 +116,29 @@ function ns.State()
 		itemLevel = G.ItemLevel,
 		itemSpell = G.ItemSpell,
 		stock = currentStock(me),
+		access = access,
+		price = G.Price,
 		muted = ns.db.muted,
 		extras = ns.db.settings.extras,
 		maxLevel = G.MaxLevel(),
 		style = override or ns.Camp.StyleFromTalents(G.Class(), talents),
 		styleAuto = override == nil,
 	}
+end
+
+-- Say which spec this character plays: a tree number, "tank" for a Feral tank, or nil for "from talents".
+function ns.SetSpec(spec)
+	ns.db.specs[G.MyName()] = spec
+	if not spec then ns.db.settings.style = "auto" end
+	ns.Refresh()
+end
+
+-- What there is to choose from: { { spec, name }, ... }
+function ns.SpecChoices()
+	local class, out = G.Class(), {}
+	for i, name in ipairs(ns.Spec.TREES[class] or {}) do out[i] = { i, name } end
+	if class == "DRUID" then out[#out + 1] = { "tank", "Feral tank" } end
+	return out
 end
 
 -- ---------------------------------------------------------------- errors
@@ -235,6 +275,7 @@ on("LEARNED_SPELL_IN_TAB", function() G.ForgetSpellbook(); ns.Dirty() end)
 on("BANKFRAME_OPENED", function() bankOpen = true; snapshotBank(); ns.Dirty() end)
 on("PLAYERBANKSLOTS_CHANGED", function() snapshotBank(); ns.Dirty() end)
 on("BANKFRAME_CLOSED", function() snapshotBank(); bankOpen = false; ns.Dirty() end)
+on("TRADE_SKILL_CLOSE", function() recipes = nil end)
 on("PLAYER_REGEN_DISABLED", function()
 	-- this handler runs just before combat lockdown starts: the last moment to hide secure buttons
 	if ns.UI then ns.UI.EnterCombat() end
@@ -310,10 +351,23 @@ function ns.Slash(msg)
 	elseif cmd == "style" then
 		if arg == "auto" or ns.Camp.STYLE_ORDER[arg] then
 			ns.db.settings.style = arg
+			ns.db.specs[G.MyName()] = nil
 			ns.Refresh()
 			ns.Print("camp buffs ranked for: " .. ns.camp.label .. (arg == "auto" and " (from your talents)" or "") .. ".")
 		else
 			ns.Print("/crm buffs style auto, tank, melee, ranged, caster or healer")
+		end
+	elseif cmd == "spec" then
+		local names, pick = {}, nil
+		for _, c in ipairs(ns.SpecChoices()) do
+			names[#names + 1] = c[2]:lower()
+			if arg ~= "" and (c[2]:lower() == arg or (not pick and c[2]:lower():find(arg, 1, true) == 1)) then pick = c[1] end
+		end
+		if pick or arg == "auto" then
+			ns.SetSpec(pick)
+			ns.Print("picks are now for: " .. ns.camp.label .. (pick and "." or " (from your talents)."))
+		else
+			ns.Print("/crm buffs spec auto, " .. table.concat(names, ", "))
 		end
 	elseif cmd == "lock" then
 		ns.db.settings.locked = not ns.db.settings.locked
@@ -334,6 +388,7 @@ function ns.Slash(msg)
 	else
 		ns.Print("/crm buffs - open the window; /crm buffs buffs - reminders on/off; /crm buffs get - \"worth getting\" on the strip on/off;")
 		ns.Print("/crm buffs extras - elixirs and scrolls on/off; /crm buffs camp - camp buffs on the strip on/off;")
+		ns.Print("/crm buffs spec <name> or auto - which spec you play, for the best picks;")
 		ns.Print("/crm buffs style auto|tank|melee|ranged|caster|healer - how you play, for the best camp buffs;")
 		ns.Print("/crm buffs mute <name> or unmute <name>; /crm buffs lock; /crm buffs reset; /crm buffs check. Names: " .. groupKeys())
 	end

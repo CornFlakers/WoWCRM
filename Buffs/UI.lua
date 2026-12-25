@@ -33,15 +33,13 @@ local function itemName(o) return B.OptionName(o) end
 
 -- ---------------------------------------------------------------- tooltips: what it is and how to get it
 local TIP = { head = { 1, 0.82, 0 }, good = { 0.3, 1, 0.3 }, warn = { 1, 0.6, 0.2 }, info = { 1, 1, 1 }, dim = { 0.6, 0.6, 0.6 } }
-local index, indexAt = nil, -1000
+local function moneyFor(id) return G.Money(G.Price(id)) end
 
--- Your characters' recipe scans, read again at most once a minute.
-local function recipeIndex()
-	local now = G.try(G.fn("GetTime")) or 0
-	if not index or now - indexAt > 60 then
-		index, indexAt = H.Index(rawget(_G, "MastercraftDB")), now
-	end
-	return index
+-- Tooltip lines for a buff: the best choice and the one a tier below, with prices.
+local function withChoices(r, list)
+	local text = B.Choices(r, moneyFor)
+	if text then list[#list + 1] = { text, "head" } end
+	return list
 end
 
 -- The game's own tooltip for the item or spell, then: where yours are, who makes it, the
@@ -65,7 +63,7 @@ function UI.ShowHow(owner, o, extra)
 			math.floor(ns.Spec.Score(o.stats, state.weights) + 0.5), spec.label, spec.guide, spec.food), "dim" }
 		if o.fromBags then list[#list + 1] = { "Found in your bags: its tooltip says it makes you Well Fed.", "dim" } end
 	end
-	for _, l in ipairs(H.Lines(o, { stock = state.stock, index = recipeIndex(), itemName = G.ItemName, known = G.Known, level = state.level })) do
+	for _, l in ipairs(H.Lines(o, { stock = state.stock, index = ns.RecipeIndex(), itemName = G.ItemName, known = G.Known, level = state.level })) do
 		list[#list + 1] = l
 	end
 	for _, l in ipairs(list) do
@@ -81,6 +79,10 @@ local function hideTip() GameTooltip:Hide() end
 local function getText(r)
 	local o = r.get
 	local verb = o.spell and "Train" or (r.status == "get" and "Get" or "Better")
+	local cheaper = r.status == "get" and r.budget
+	if cheaper and cheaper ~= o and not cheaper.spell then
+		return ("|cffff9933%s:|r %s |cff88dd88or cheaper:|r %s"):format(verb, itemName(o), itemName(cheaper))
+	end
 	return ("|cffff9933%s:|r %s |cffaaaaaa- %s|r"):format(verb, itemName(o), r.group.label)
 end
 
@@ -108,7 +110,7 @@ function UI.ShowCamp(owner)
 		GameTooltip:AddLine("No campfire kit: Cooking trainers teach the Basic Campfire and sell its Simple Wood and Flint and Tinder.", 1, 0.6, 0.2, true)
 	end
 	GameTooltip:AddLine("Place camp objects by a campfire, then sit or craft nearby for a minute to get their buffs. You can place one object an hour yourself; friends can add theirs. Not indoors or in instances.", 1, 1, 1, true)
-	GameTooltip:AddLine("Open /crm buffs and hover a camp object for how to make it. Wrong spec? /crm buffs style tank, melee, ranged, caster or healer.", 0.6, 0.6, 0.6, true)
+	GameTooltip:AddLine("Open /crm buffs and hover a camp object for how to make it. Wrong spec? Pick yours at the top of that window.", 0.6, 0.6, 0.6, true)
 	GameTooltip:Show()
 end
 
@@ -197,10 +199,10 @@ local function buildStrip()
 		b:SetScript("OnEnter", function(self)
 			local r = self.result
 			if not r then return end
-			UI.ShowHow(self, r.pick.option, {
+			UI.ShowHow(self, r.pick.option, withChoices(r, {
 				{ B.Describe(r), "info" },
 				self.macro and { "Click to " .. (r.pick.spell and "cast it." or "use it."), "good" } or { "Fetch it first: it is not in your bags.", "warn" },
-			})
+			}))
 		end)
 		b:SetScript("OnLeave", hideTip)
 		b:Hide()
@@ -252,7 +254,7 @@ local function buildStrip()
 		g.label:SetJustifyH("LEFT")
 		g:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 		g:SetScript("OnEnter", function(self)
-			if self.result then UI.ShowHow(self, self.result.get, { { "Worth getting for: " .. self.result.group.label, "info" } }) end
+			if self.result then UI.ShowHow(self, self.result.get, withChoices(self.result, { { "Worth getting for: " .. self.result.group.label, "info" } })) end
 		end)
 		g:SetScript("OnLeave", hideTip)
 		g:Hide()
@@ -310,18 +312,17 @@ local function updateStrip(results)
 
 	-- camp buffs: one line, hover for the best set for how you play
 	local camp = ns.camp
-	local campMissing = (show and ns.db.settings.stripCamp and camp) and ns.Camp.MissingTop(camp) or {}
-	if #campMissing > 0 then
+	local place = show and ns.db.settings.stripCamp and camp and ns.Camp.ToPlace(camp) or nil
+	if place then
 		campRow:ClearAllPoints()
 		campRow:SetPoint("TOPLEFT", 0, y - 2)
-		campRow.icon:SetTexture(G.ItemIcon(ns.Camp.CAMPFIRE[1]) or QUESTION)
-		campRow.label:SetText(("|cffff9933Camp buffs|r |cffaaaaaa(%s)|r: missing %s"):format(camp.label, table.concat(campMissing, ", ")))
+		campRow.icon:SetTexture(G.ItemIcon(place.where[1].item) or QUESTION)
+		campRow.label:SetText(("|cffff9933Camp:|r put down your %s |cffaaaaaa(%s)|r"):format(place.feature.name, ns.Camp.BuffText(place.feature, camp.level)))
 		campRow:Show()
 		y = y - 28
 	else
 		campRow:Hide()
 	end
-	strip.campMissing = #campMissing
 	if #gets > 0 then
 		getHead:ClearAllPoints()
 		getHead:SetPoint("TOPLEFT", 4, y - 2)
@@ -348,7 +349,7 @@ local function updateStrip(results)
 	end
 	strip.gets = #gets
 
-	if n > 0 or #gets > 0 or #campMissing > 0 then
+	if n > 0 or #gets > 0 or place then
 		strip.title:SetText(n == 0 and "No buffs missing" or (n == 1 and "1 buff missing" or (n .. " buffs missing")))
 		strip:SetHeight(-y + 6)
 		strip:Show()
@@ -439,8 +440,26 @@ local function buildWindow()
 	win.place:SetWidth(550)
 	win.place:SetJustifyH("LEFT")
 
+	-- which spec the picks are for: one click to change it
+	local playing = win:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	playing:SetPoint("TOPLEFT", 14, -61)
+	playing:SetText("I play:")
+	win.specs = {}
+	for i = 1, 5 do
+		local b = CreateFrame("Button", "WoWCRMBuffsSpec" .. i, win, "UIPanelButtonTemplate")
+		b:SetSize(98, 20)
+		b:SetPoint("TOPLEFT", 58 + (i - 1) * 101, -56)
+		b:SetScript("OnClick", function(self) ns.SetSpec(self.spec) end)
+		b:Hide()
+		win.specs[i] = b
+	end
+	win.source = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	win.source:SetPoint("TOPLEFT", 14, -82)
+	win.source:SetWidth(550)
+	win.source:SetJustifyH("LEFT")
+
 	local scroll = CreateFrame("ScrollFrame", "WoWCRMBuffsScroll", win, "UIPanelScrollFrameTemplate")
-	scroll:SetPoint("TOPLEFT", 10, -56)
+	scroll:SetPoint("TOPLEFT", 10, -100)
 	scroll:SetPoint("BOTTOMRIGHT", -30, 44)
 	content = CreateFrame("Frame", nil, scroll)
 	content:SetSize(530, 10)
@@ -484,6 +503,22 @@ end
 local function updateWindow(results, state)
 	if not win or not win:IsShown() then return end
 	win.place:SetText(placeText(state))
+	if state then
+		local choices = ns.SpecChoices()
+		table.insert(choices, 1, { nil, "From talents" })
+		for i, b in ipairs(win.specs) do
+			local c = choices[i]
+			if c then
+				b.spec = c[1]
+				b:SetText(c[1] == state.specChoice and "|cff40ff40" .. c[2] .. "|r" or c[2])
+				b:Show()
+			else
+				b:Hide()
+			end
+		end
+		win.source:SetText(("|cffaaaaaaPicks for %s. Item stats read from Wowhead, %s; spec advice from its guides, November 2026.|r"):format(
+			state.spec and state.spec.label or "?", D.READ))
+	end
 	for _, c in ipairs(win.checks) do c:SetChecked(ns.db.settings[c.key]) end
 	for _, l in ipairs(lines) do l:Hide() end
 	local i, y = 1, 0
@@ -497,7 +532,7 @@ local function updateWindow(results, state)
 		local text = COLORS[r.status] .. STATUS[r.status] .. "|r  " .. B.Describe(r)
 		l.text:SetText(text)
 		l.option = (r.pick and r.pick.option) or r.get
-		l.extra = { { B.Describe(r), "info" } }
+		l.extra = withChoices(r, { { B.Describe(r), "info" } })
 		l.mute.key = r.group.key
 		l.mute:SetText(ns.db.muted[r.group.key] and "Unmute" or "Mute")
 		l.mute:Show()
@@ -545,7 +580,7 @@ local function updateWindow(results, state)
 		l.icon:SetTexture(o.spell and (G.SpellIcon(o.spell, o.id) or QUESTION) or G.ItemIcon(o.item) or QUESTION)
 		l.icon:Show()
 		l.mute:Hide()
-		l.option, l.extra = o, { { "Worth getting for: " .. r.group.label, "info" } }
+		l.option, l.extra = o, withChoices(r, { { "Worth getting for: " .. r.group.label, "info" } })
 		l.text:SetText(getText(r))
 		l:Show()
 		i, y = i + 1, y - 22

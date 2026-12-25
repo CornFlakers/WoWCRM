@@ -358,6 +358,8 @@ SlashCmdList["WOWCRM"] = function(msg)
 		ns.Notify()
 	elseif cmd == "probe" then
 		ns.Chat.Probe()
+	elseif cmd == "restock" then
+		ns.Warband.Slash(rest)
 	elseif cmd == "errors" then
 		local list = DB.db.errors or {}
 		if #list == 0 then ns.Print("no errors this session.") end
@@ -376,7 +378,7 @@ SlashCmdList["WOWCRM"] = function(msg)
 		DB.settings.reagentHelp = not DB.settings.reagentHelp
 		ns.Print("double-click help in the profession window is " .. (DB.settings.reagentHelp and "ON." or "OFF."))
 	else
-		ns.Print("commands: /crm, /crm follow, /crm watch, /crm campaign, /crm bar, /crm track [on|off], /crm add Name, /crm reagents [check], /crm errors, /crm probe")
+		ns.Print("commands: /crm, /crm follow, /crm watch, /crm campaign, /crm bar, /crm track [on|off], /crm add Name, /crm reagents [check], /crm restock [on|off|forget Name], /crm errors, /crm probe")
 	end
 end
 

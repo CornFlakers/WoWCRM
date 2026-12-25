@@ -338,6 +338,25 @@ D.GROUPS = {
 	scrolls("sprot", "Protection", "armor", { { 3013, 1, 60 }, { 1478, 15, 120 }, { 4421, 30, 180 }, { 10305, 45, 240 } }, nil, "Armor"),
 }
 
+-- Corrections read from Wowhead by tools/update_data.py, kept in Live.lua. live:
+--   read   the day they were read, for people to see
+--   items  { [itemID] = { level = n, stats = {...} } or { gone = true } }  only what differs from above
+D.READ = "November 2026"
+function D.ApplyLive(live)
+	D.READ = live.read or D.READ
+	for _, g in ipairs(D.GROUPS) do
+		for i = #g.options, 1, -1 do
+			local o = g.options[i]
+			local fix = o.item and live.items[o.item]
+			if fix and fix.gone then
+				table.remove(g.options, i)
+			elseif fix then
+				o.level, o.stats = fix.level or o.level, fix.stats or o.stats
+			end
+		end
+	end
+end
+
 -- Buffs that a place gives you: shown as "zone bonus" lines when you have them.
 D.PLACE_AURAS = { "Cozy Fire", "Campfire", "Rested", "Well Rested" }
 

@@ -126,6 +126,60 @@ local function isActive(g, state)
 	return anyAura(B.AuraNames(g, state), state.auras) ~= nil
 end
 
+-- The best option for your spec and level, and the best one a tier below it: usually far
+-- cheaper and easier to get for nearly the same benefit. fits: options that suit you, best first.
+-- Options worth exactly the same are one tier; within it, what your own characters have or can
+-- make comes first (state.access: lower is easier), then the lower price (state.price).
+local function pickTiers(fits, g, state)
+	local tiers = {}
+	for _, o in ipairs(fits) do
+		local v = raw(o, state)
+		if v == nil or v > 0 then
+			v = value(o, g, state)
+			local t = tiers[#tiers]
+			if not t or t.v ~= v then
+				if #tiers == 2 then break end
+				t = { v = v }
+				tiers[#tiers + 1] = t
+			end
+			t[#t + 1] = o
+		end
+	end
+	local function easiest(t)
+		if not t then return nil end
+		local best, ba, bp
+		for _, o in ipairs(t) do
+			local a = o.item and state.access and state.access(o.item) or 0
+			local p = o.item and #t > 1 and state.price and state.price(o.item) or math.huge
+			if not best or a < ba or (a == ba and p < bp) then best, ba, bp = o, a, p end
+		end
+		return best
+	end
+	return easiest(tiers[1]), easiest(tiers[2])
+end
+
+local function fitting(options, g, state)
+	local fits = {}
+	for _, o in ipairs(options) do
+		if suits(o, g, state) and levelOf(o, state) <= (state.level or 1) then fits[#fits + 1] = o end
+	end
+	table.sort(fits, function(a, b)
+		local ta, tb = value(a, g, state), value(b, g, state)
+		if ta ~= tb then return ta > tb end
+		if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) > (b.level or 0) end
+		return (a.item or 0) < (b.item or 0)
+	end)
+	return fits
+end
+
+-- Best and one tier below for a group, whatever is on you now. nil when it is not for you.
+function B.Picks(g, state)
+	if not state.spec then state.spec = Spec.Resolve(state) end
+	if not state.weights then state.weights = state.spec.weights end
+	if not applies(g, state) then return nil end
+	return pickTiers(fitting(g.options, g, state), g, state)
+end
+
 function B.EvaluateGroup(g, state)
 	if not applies(g, state) then return nil end
 	local r = { group = g }
@@ -143,17 +197,9 @@ function B.EvaluateGroup(g, state)
 		for _, o in ipairs(state.extraFoods) do if not known[o.item] then all[#all + 1] = o end end
 		options = all
 	end
-	local fits = {}
-	for _, o in ipairs(options) do
-		if suits(o, g, state) and levelOf(o, state) <= (state.level or 1) then fits[#fits + 1] = o end
-	end
+	local fits = fitting(options, g, state)
 	local function tier(o) return value(o, g, state) end
-	table.sort(fits, function(a, b)
-		local ta, tb = tier(a), tier(b)
-		if ta ~= tb then return ta > tb end
-		if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) > (b.level or 0) end
-		return (a.item or 0) < (b.item or 0)
-	end)
+	r.best, r.budget = pickTiers(fits, g, state)
 
 	-- the best one you can use right now, and the best one you own anywhere
 	local now, owned
@@ -311,6 +357,19 @@ function B.Describe(r)
 		return g.label .. " missing: " .. optionName(p.option) .. " is in " .. Stock.Describe(p.where, 2)
 	end
 	return g.label .. " missing: nothing for it in your bags, bank or other characters"
+end
+
+-- "Best: X (about 12g); one tier below: Y (about 3g)", or nil when there is nothing to choose.
+-- money(id) gives a price as text, or nil when it is not known.
+function B.Choices(r, money)
+	if not r.best or r.best.spell then return nil end
+	local function one(o)
+		local m = money and o.item and money(o.item)
+		return optionName(o) .. (m and (", about " .. m) or "")
+	end
+	local s = "Best: " .. one(r.best)
+	if r.budget and not r.budget.spell then s = s .. ". One tier below: " .. one(r.budget) end
+	return s .. "."
 end
 
 -- One line for the shopping list: what, and roughly where to get it.

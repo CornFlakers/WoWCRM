@@ -1282,6 +1282,72 @@ do
 	npcName, npcSecond = "Buyer", nil
 end
 
+-- ---------------------------------------------------------------- restock orders between your own characters
+do
+	local W, BT = ns.Warband, ns.BuffTool
+	local ME, ALT = "Player-7-0001", "Player-7-0002"
+	local keep = { UnitGUID = UnitGUID, UnitClass = UnitClass, UnitLevel = UnitLevel, UnitFactionGroup = UnitFactionGroup, C_Container = C_Container,
+		MastercraftDB = rawget(_G, "MastercraftDB"), GetSendMailItem = GetSendMailItem, C_TradeSkillUI = rawget(_G, "C_TradeSkillUI") }
+	local myName = ns.MyName()
+	UnitGUID = function() return ME end
+	UnitClass = function() return "Warrior", "WARRIOR" end
+	UnitLevel = function() return 50 end
+	UnitFactionGroup = function() return "Horde" end
+	local function char(name, realm, profs) return { name = name, faction = "Horde", realm = realm, professions = profs } end
+	MastercraftDB = {
+		chars = { [ME] = char("Me", "", {}), [ALT] = char("Eila", "Some Realm", { { name = "Alchemy", skill = 250 }, { name = "Herbalism", skill = 300 } }),
+			["Player-9-0003"] = char("Faraway", "", {}) },
+		recipes = { [ALT] = { Alchemy = { list = { { id = 77, name = "Elixir of Greater Strength", output = 9206, learned = true, reagents = { { itemID = 8838, qty = 1 }, { itemID = 3821, qty = 1 } } } } } } },
+		inv = { [ALT] = { bags = { [9206] = 2 } } },
+	}
+	W.ForgetRecipes()
+	local look = W.Look()
+	eq(look.chars["Player-9-0003"], nil, "a character on another server cannot mail you")
+	eq(look.chars[ALT].name, "Eila", "a blank realm name does not hide your alt")
+	eq(DB.db.restock.chars[ME].name, myName, "this character is recorded")
+	local function find(kind, item) for _, j in ipairs(look.jobs) do if j.kind == kind and j.item == item then return j end end end
+	eq(find("mail", 9206).who, ALT, "the alt mails what they hold")
+	eq(find("craft", 9206).qty, 3, "and crafts the rest")
+	eq(find("gather", 8838).who, ALT, "and picks the herbs")
+	UI.Show("Restock")
+	local tab = UI.tabs.Restock
+	eq(tab.panel:IsShown(), true, "the Restock tab opens")
+	tab.Select("str")
+	W.Prefs().str = { choice = "best", qty = 20 }
+	look = W.Look()
+	eq(DB.db.restock.targets[ME][9206].qty, 20, "your own amount is used")
+
+	-- now play the alt, at a mailbox
+	UnitGUID = function() return ALT end
+	UnitClass = function() return "Mage", "MAGE" end -- one with no use for Strength elixirs of their own
+	local slots, cursor, mail = { { itemID = 9206, stackCount = 2 } }, nil, {}
+	C_Container = { GetContainerNumSlots = function(bag) return bag == 0 and 1 or 0 end,
+		GetContainerItemInfo = function(_, slot) return slots[slot] end,
+		PickupContainerItem = function(_, slot) cursor = slot end }
+	ClickSendMailItemButton = function() mail[#mail + 1] = slots[cursor]; slots[cursor].isLocked = true end
+	GetSendMailItem = function(i) if mail[i] then return "Elixir of Greater Strength", mail[i].itemID, nil, mail[i].stackCount end end
+	eq(W.FillLetter(ME), false, "not away from a mailbox")
+	MailFrame:Show(); ns.Mail.open = true
+	local ok, text = W.FillLetter(ME)
+	eq(ok, true, text)
+	eq(#mail, 1, "the stack is attached")
+	eq(SendMailNameEditBox._text, myName, "addressed to who is waiting")
+	eq((W.FillLetter(ME)), false, "a letter with something in it is left alone")
+	SendMail(myName, "s", "b"); fire("MAIL_SEND_SUCCESS")
+	MailFrame:Hide(); ns.Mail.open = false
+	-- learned recipes are read from your own profession window
+	C_TradeSkillUI = { GetAllRecipeIDs = function() return { 5, 6 } end, GetRecipeInfo = function(id) return { learned = id == 5 } end }
+	fire("TRADE_SKILL_LIST_UPDATE")
+	eq(DB.db.restock.chars[ALT].learned[5], true, "a learned recipe is kept")
+	eq(DB.db.restock.chars[ALT].learned[6], nil, "an unlearned one is not")
+	fire("PLAYER_LOGOUT")
+	ns.Warband.Slash("forget nobody")
+	for k in pairs(keep) do _G[k] = keep[k] end
+	for _, k in ipairs({ "UnitGUID", "UnitClass", "UnitLevel", "UnitFactionGroup", "C_Container", "MastercraftDB", "C_TradeSkillUI" }) do _G[k] = keep[k] end
+	ClickSendMailItemButton = nil
+	W.ForgetRecipes()
+end
+
 eq(ns.lastError, nil, "no errors were caught for the rest of the session")
 
 -- the add-on must not leak names into the game's shared global space

@@ -25,6 +25,14 @@ function ns.BuffToolEnabled()
 	return not (type(s) == "table" and s.buffTool == false)
 end
 
+-- What the buff tool knows about this character right now, for the Restock tab. Works even while
+-- its reminders are off or left to the standalone add-on, whose settings are used then.
+function ns.BuffState()
+	if not (BT and BT.State and BT.Buffs) then return nil end
+	if not BT.db then BT.db = BT.InitDB(rawget(_G, ns.StandaloneBuffTool() and "WoWUtilsDB" or "WoWCRMBuffsDB")) end
+	return BT.State()
+end
+
 local function hideAll()
 	for _, n in ipairs({ "WoWCRMBuffsReminders", "WoWCRMBuffsFrame" }) do
 		local f = rawget(_G, n)

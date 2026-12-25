@@ -193,6 +193,10 @@ local function AddTab(name, build)
 	tabOrder[#tabOrder + 1] = name
 end
 
+-- For tabs in their own files.
+UI.AddTab = AddTab
+UI.kit = { At = At, Label = Label, Button = Button, Edit = Edit, SetEdit = SetEdit, Check = Check, Cycle = Cycle, List = List }
+
 -- ---------------------------------------------------------------- Posts
 
 AddTab("Posts", function(p, tab)
@@ -2232,6 +2236,8 @@ AddTab("Options", function(outer, tab)
 	number("outreachGap", "Days before someone you wrote to returns to the top of the follow-up list", 0)
 	header("Buff reminders  (from the creator's WoW Utils add-on)")
 	check("buffTool", "Remind me of missing weapon stones, food, tracking, elixirs and camp buffs (/crm buffs for more)")
+	header("Restock")
+	check("restock", "Work out restock orders between your own characters at login (needs Mastercraft)")
 	header("Window")
 	number("windowScale", "Window size, percent (60 to 150). You can also drag the window's bottom-right corner.", 60, 150)
 	check("showMinimap", "Show the minimap button (click: window, right-click: quick-post bar)")
@@ -2469,7 +2475,9 @@ local function build()
 
 	for i, name in ipairs(tabOrder) do
 		local tab = tabs[name]
-		tab.button = At(Button(main, name, 76, function() UI.Show(name) end), main, 12 + (i - 1) * 78, -66)
+		tab.button = At(Button(main, name, 69, function() UI.Show(name) end), main, 12 + (i - 1) * 70.5, -66)
+		tab.button:SetNormalFontObject("GameFontNormalSmall")
+		tab.button:SetHighlightFontObject("GameFontHighlightSmall")
 		tab.panel = CreateFrame("Frame", nil, main)
 		tab.panel:SetPoint("TOPLEFT", 12, -98)
 		tab.panel:SetPoint("BOTTOMRIGHT", -12, 30)
@@ -3020,7 +3028,7 @@ end
 
 -- The tabs follow the funnel: campaign, post, lead, contact, order, follow-up, then the tools.
 do
-	local order = { "Campaigns", "Posts", "Leads", "Contacts", "Opty", "Orders", "Mail", "Products", "Dashboard", "Options" }
+	local order = { "Campaigns", "Posts", "Leads", "Contacts", "Opty", "Orders", "Restock", "Mail", "Products", "Dashboard", "Options" }
 	for i = #tabOrder, 1, -1 do tabOrder[i] = nil end
 	for i, n in ipairs(order) do tabOrder[i] = n end
 end

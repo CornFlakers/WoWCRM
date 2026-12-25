@@ -133,6 +133,19 @@ Not everything you sell is crafted. **Products > Services** lists what you do fo
 
 If the customer has an open Opty for that service, the order wins it.
 
+## Restock: your characters supply each other
+
+The **Restock** tab (`/crm restock`) lists the consumables this character should carry: the best for
+your spec when one of your characters has it or can make it, else the one a tier below. Pick a line to
+change the choice or how many to keep. At half or less it becomes a job for whichever of your
+characters can do it: mail it, craft it, farm the materials (Herbalism, Mining, Fishing...), or buy it.
+Log in to that character to see its jobs. At a mailbox, **Fill letter** addresses the letter and
+attaches the items; you press Send. Whole stacks are sent, so a little extra may go along.
+
+Each character records its professions and learned recipes when it logs in, opens a profession window
+and logs out. What everyone holds and what recipes need comes from the Mastercraft add-on.
+`/crm restock off` stops it; `/crm restock forget Name` drops a deleted character.
+
 ## Buff reminders
 
 WoW CRM includes the buff reminders from the creator's **WoW Utils** add-on: a strip that pops up when you are missing a weapon stone, food, tracking (Find Minerals, Find Herbs), elixirs or camp buffs, says where to find what you need (bags, bank, other characters), and lists what is worth getting.

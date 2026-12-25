@@ -12,6 +12,7 @@
 Util.lua
 DB.lua
 Model.lua
+Restock.lua
 Catalog.lua
 Offers.lua
 Inventory.lua
@@ -21,9 +22,12 @@ Price.lua
 Capture.lua
 Mail.lua
 UI.lua
+Warband.lua
+RestockUI.lua
 Sources.lua
 Reagents.lua
 Buffs\Data.lua
+Buffs\Live.lua
 Buffs\Guide.lua
 Buffs\Stock.lua
 Buffs\Howto.lua

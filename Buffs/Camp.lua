@@ -326,6 +326,17 @@ function C.Evaluate(state)
 	return out
 end
 
+-- The one to put down now: the best object in your bags. Nothing once any camp buff is on you,
+-- since you can only place one object an hour yourself.
+function C.ToPlace(camp)
+	local pick
+	for _, r in ipairs(camp.list) do
+		if r.status == "active" then return nil end
+		if r.status == "ready" and not pick then pick = r end
+	end
+	return pick
+end
+
 -- "Fish Bowl, Lodestone": the best ones you are missing
 function C.MissingTop(camp)
 	local names = {}

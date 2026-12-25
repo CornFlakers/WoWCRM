@@ -1209,4 +1209,83 @@ do
 	eq(DB.HasUserData({ services = { {} } }), true, "a services list is your data")
 end
 
+-- ---------------------------------------------------------------- Restock
+do
+	local ns2 = {}
+	assert(loadfile("Restock.lua"))("WoWCRM", ns2)
+	local R = ns2.Restock
+	-- A fights; B is an alchemist who knows recipe 1; H picks herbs; M mines
+	local function ctx(over)
+		local c = {
+			chars = {
+				A = { name = "Ann", skills = { Cooking = 300 }, learned = {}, stock = {} },
+				B = { name = "Bob", skills = { Alchemy = 200 }, learned = { [1] = true }, stock = {} },
+				H = { name = "Hal", skills = { Herbalism = 150 }, learned = {}, stock = {} },
+			},
+			targets = { A = { [100] = { qty = 10 } } },
+			recipes = { [100] = { { id = 1, prof = "Alchemy", qty = 1, reagents = { { 785, 2 }, { 3371, 1 } } } } },
+			gather = function(id) if R.GATHER_SKILL[id] then return "Herbalism", R.GATHER_SKILL[id] end end,
+			vendor = function(id) return id == 3371 end,
+			profOf = function() return "Alchemy" end,
+		}
+		if over then over(c) end
+		return R.Plan(c)
+	end
+	local function said(jobs)
+		local out = {}
+		for _, j in ipairs(jobs) do out[#out + 1] = ("%s %s %d x %d > %s"):format(j.who, j.kind, j.qty, j.item, j.dest) end
+		return table.concat(out, "; ")
+	end
+	local jobs = ctx()
+	eq(said(jobs), "B craft 10 x 100 > A; H gather 20 x 785 > B; B vendor 10 x 3371 > B", "who crafts, who gathers, what to buy")
+	eq(jobs[1].ready, false, "no materials yet")
+	eq(jobs[1].mats[1].need, 20, "materials for the whole order")
+	jobs = ctx(function(c) c.chars.B.stock = { [785] = 20, [3371] = 10 } end)
+	eq(said(jobs), "B craft 10 x 100 > A", "materials in hand: only the crafting is left")
+	eq(jobs[1].ready, true, "ready")
+	eq(said(ctx(function(c) c.chars.B.stock = { [100] = 10 } end)), "B mail 10 x 100 > A", "made: now mail it")
+	eq(said(ctx(function(c) c.chars.A.stock = { [100] = 10 } end)), "", "arrived: nothing left")
+	eq(said(ctx(function(c) c.chars.A.stock = { [100] = 6 } end)), "", "above half: no job yet")
+	eq(said(ctx(function(c) c.chars.B.stock = { [100] = 4, [785] = 99, [3371] = 99 } end)), "B mail 4 x 100 > A; B craft 6 x 100 > A", "some to mail, the rest to craft")
+	eq(said(ctx(function(c) c.chars.B.stock = { [100] = 10 }; c.targets.B = { [100] = { qty = 10 } }; c.chars.B.learned = {} end)):find("mail", 1, true), nil,
+		"nobody gives away what they keep for themselves")
+	eq(said(ctx(function(c) c.chars.H.stock = { [785] = 20 } end)):find("H mail 20 x 785 > B", 1, true) ~= nil, true, "herbs already picked are mailed to the crafter")
+	jobs = ctx(function(c) c.chars.H.skills.Herbalism = 40 end)
+	eq(jobs[3].kind .. ": " .. tostring(jobs[3].note), "get: Hal has Herbalism 40; this needs 50.", "too low to pick it: says so")
+	jobs = ctx(function(c) c.chars.B.learned = {} end)
+	eq(said(jobs), "A buy 10 x 100 > A", "nobody knows the recipe: buy it")
+	eq(jobs[1].note, "Bob has Alchemy but does not know this recipe yet.", "and who could learn it")
+	eq(ctx(function(c) c.chars.B = nil end)[1].note, "None of your characters has Alchemy.", "or that nobody has the profession")
+	jobs = ctx(function(c) c.chars.A.learned = { [1] = true }; c.chars.A.skills.Alchemy = 1 end)
+	eq(jobs[1].who, "A", "makes it themself when they can")
+	jobs = ctx(function(c) c.recipes[100][1].qty = 4; c.recipes[100][1].reagents = { { 785, 1 } } end)
+	eq(jobs[1].mats[1].need, 3, "ten from a recipe that makes four: three casts")
+	-- two bars smelted from each other must not loop
+	jobs = ctx(function(c)
+		c.recipes = { [100] = { { id = 1, prof = "Alchemy", qty = 1, reagents = { { 101, 1 } } } }, [101] = { { id = 1, prof = "Alchemy", qty = 1, reagents = { { 100, 1 } } } } }
+	end)
+	eq(#jobs > 0, true, "recipes that need each other end")
+
+	local best, cheap = { item = 1 }, { item = 2 }
+	local function can(which) return function(id) return id == which end end
+	eq(R.Choose("auto", best, cheap, can(1)), best, "auto: the best when you can make it")
+	eq(R.Choose("auto", best, cheap, can(2)), cheap, "else the cheaper one")
+	eq(R.Choose("best", best, cheap, can(2)), best, "always the best")
+	eq(R.Choose("cheaper", best, cheap, can(1)), cheap, "always the cheaper")
+	eq(R.Choose("cheaper", best, nil, can(9)), best, "only one to choose")
+	eq(R.Choose("off", best, cheap, can(1)), nil, "off")
+
+	local function stacks(...) local t = {} for i, n in ipairs({ ... }) do t[i] = { bag = 0, slot = i, n = n } end return t end
+	local picks, n = R.PickStacks(stacks(5, 20, 3), 8)
+	eq(#picks .. "/" .. n, "2/8", "whole stacks that fit")
+	picks, n = R.PickStacks(stacks(20, 12), 10)
+	eq(picks[1].n .. "/" .. n, "12/12", "else the smallest that covers it")
+	eq(select(2, R.PickStacks({}, 5)), 0, "nothing to attach")
+
+	local db = {}
+	for i = 1, 80 do R.Log(R.Book(db), { i }) end
+	eq(#db.restock.log, 50, "the log stays short")
+	eq(db.restock.log[1][1], 80, "newest first")
+end
+
 print(("test_logic: %d checks passed"):format(count))

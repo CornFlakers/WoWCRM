@@ -216,12 +216,15 @@ function W.UpdateTargets(chars)
 	local state = ns.BuffState()
 	if not state then return rows end
 	chars = chars or W.Characters()
-	local function canGet(id)
+	local function canMake(id)
 		for _, c in pairs(chars) do
-			if (c.stock[id] or 0) > 0 then return true end
 			for _, rec in ipairs(recipes[id] or {}) do if c.learned[rec.id] then return true end end
 		end
 		return false
+	end
+	local function canGet(id)
+		for _, c in pairs(chars) do if (c.stock[id] or 0) > 0 then return true end end
+		return canMake(id)
 	end
 	local prefs, byKey = W.Prefs(), {}
 	for _, g in ipairs(BT.Data.GROUPS) do
@@ -241,6 +244,20 @@ function W.UpdateTargets(chars)
 				end
 				rows[#rows + 1] = row
 				byKey[g.key] = row
+			end
+		end
+	end
+	-- something against disease and poison; not ordered while nobody of yours can make a useful one
+	for _, c in ipairs(BT.Data.CURES) do
+		if c.nag and not (state.muted and state.muted[c.key]) then
+			local best, budget = BT.Buffs.CureStock(c, state, canMake)
+			if best then
+				local p = prefs[c.key] or {}
+				local row = { id = c.key, label = c.label, group = c, best = best, budget = budget, choice = p.choice or "auto", qty = p.qty or 5 }
+				row.pick = not prefs.off and row.qty > 0 and R.Choose(row.choice, best, budget, canMake) or nil
+				if row.pick and not prefs[c.key] and not canMake(row.pick.item) then row.pick, row.learn = nil, best.name end
+				rows[#rows + 1] = row
+				byKey[c.key] = row
 			end
 		end
 	end

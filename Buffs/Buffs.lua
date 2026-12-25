@@ -384,6 +384,23 @@ function B.Cures(state)
 	return out
 end
 
+-- What to keep in stock against one kind (an entry of D.CURES): best = the weakest that covers enemies of
+-- your level; budget = the strongest that one of yours can make, when it still covers most of them.
+-- Nothing when you have a spell for it.
+B.COVERS = 15 -- levels an item may fall short and still be worth carrying
+function B.CureStock(c, state, canMake)
+	for _, s in ipairs(c.spells or {}) do if state.known(s[1], s[2]) then return nil end end
+	local level, best, budget = state.level or 1, nil, nil
+	for _, o in ipairs(c.items) do
+		if (o.level or 1) <= level and not (o.skill and (state.firstAid or 0) < o.skill) then
+			local aid = D.HOW[o.item] and D.HOW[o.item].prof == "First Aid"
+			if aid and (not best or o.upto >= level) then best = o end
+			if not budget and o.upto >= level - B.COVERS and canMake(o.item) then budget = o end
+		end
+	end
+	return best or budget, budget ~= best and budget or nil
+end
+
 -- What of that belongs with the reminders: what is on you now, first; and, last, a cure to make or
 -- learn when you carry none at all.
 function B.CureResults(cures, state)

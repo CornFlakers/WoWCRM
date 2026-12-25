@@ -144,6 +144,8 @@ attaches the items; you press Send. Whole stacks are sent, so a little extra may
 
 Each character records its professions and learned recipes when it logs in, opens a profession window
 and logs out. What everyone holds and what recipes need comes from the Mastercraft add-on.
+Disease and poison cures (First Aid) are part of it: once one of your characters can make one that is strong enough for your level, five are kept in stock. Until then the row names the one to learn.
+
 `/crm restock off` stops it; `/crm restock forget Name` drops a deleted character.
 
 ## Buff reminders

@@ -1348,6 +1348,13 @@ do
 	local tab = UI.tabs.Restock
 	eq(tab.panel:IsShown(), true, "the Restock tab opens")
 	tab.Select("str")
+	local function rowOf(id) for _, r in ipairs(look.rows) do if r.id == id then return r end end end
+	eq(rowOf("disease").pick, nil, "a cure nobody can make is not ordered")
+	eq(rowOf("disease").learn ~= nil, true, "the row says which one to learn")
+	W.Prefs().disease = { choice = "best", qty = 3 }
+	look = W.Look()
+	eq(DB.db.restock.targets[ME][rowOf("disease").best.item].qty, 3, "unless you ask for it yourself")
+	W.Prefs().disease = nil
 	W.Prefs().str = { choice = "best", qty = 20 }
 	look = W.Look()
 	eq(DB.db.restock.targets[ME][9206].qty, 20, "your own amount is used")

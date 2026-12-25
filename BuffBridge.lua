@@ -95,6 +95,105 @@ StaticPopupDialogs["WOWCRM_BUFFTOOL"] = {
 	preferredIndex = 3,
 }
 
+-- ---------------------------------------------------------------- Warcraft Logs (optional)
+-- Shown once, the first time WoW CRM's window opens, and by /crm logs. An add-on cannot go online:
+-- the key is only kept in your saved settings, where tools/update_data.py on your PC reads it.
+-- WoW CRM comes without a key.
+local setup
+
+local function buffSettings()
+	if not BT or not BT.InitDB then return nil end
+	if not BT.db then BT.db = BT.InitDB(rawget(_G, ns.StandaloneBuffTool() and "WoWUtilsDB" or "WoWCRMBuffsDB")) end
+	return BT.db.settings
+end
+
+local function clean(text) return ((text or ""):gsub("[^%w%-_]", "")) end
+
+local function buildSetup()
+	local f = CreateFrame("Frame", "WoWCRMLogsSetup", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	f:SetSize(460, 290)
+	f:SetPoint("CENTER")
+	f:SetFrameStrata("DIALOG")
+	f:EnableMouse(true)
+	if f.SetBackdrop then
+		f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+			tile = true, tileSize = 32, edgeSize = 24, insets = { left = 6, right = 6, top = 6, bottom = 6 } })
+	end
+	local function label(text, x, y, font)
+		local l = f:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
+		l:SetPoint("TOPLEFT", x, y)
+		l:SetJustifyH("LEFT")
+		l:SetWidth(420)
+		l:SetText(text)
+		return l
+	end
+	label("Warcraft Logs (optional)", 20, -18, "GameFontNormalLarge")
+	label("Buff reminders can show what players of your spec use in raids and dungeons. To fetch fresh numbers yourself, "
+		.. "make a free key at warcraftlogs.com/api/clients and paste it here. You can skip this: everything else works without it.", 20, -44)
+	f.use = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+	f.use:SetSize(22, 22)
+	f.use:SetPoint("TOPLEFT", 18, -92)
+	label("Show the Warcraft Logs numbers", 44, -97)
+	local function box(text, y)
+		label(text, 20, y - 4)
+		local e = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+		e:SetSize(310, 20)
+		e:SetPoint("TOPLEFT", 120, y)
+		e:SetAutoFocus(false)
+		e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+		return e
+	end
+	f.id, f.secret = box("Client ID", -124), box("Client secret", -150)
+	if f.secret.SetPassword then f.secret:SetPassword(true) end
+	f.note = label("", 20, -178)
+	label("The key is saved as plain text in this game account's settings on your PC, and is not shared with anyone. "
+		.. "To fetch: /reload, then run \"Fetch raid logs.bat\" from the tools folder of WoW CRM's GitHub page.", 20, -200, "GameFontDisableSmall")
+	local function button(text, x, w, click)
+		local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+		b:SetSize(w, 22)
+		b:SetPoint("BOTTOMLEFT", x, 18)
+		b:SetText(text)
+		b:SetScript("OnClick", click)
+		return b
+	end
+	local function close()
+		f.id:SetText(""); f.secret:SetText("")
+		f:Hide()
+	end
+	f.save = button("Save", 20, 110, function()
+		local id, secret = clean(f.id:GetText()), clean(f.secret:GetText())
+		if (id == "") ~= (secret == "") then f.note:SetText("|cffff9933Paste both the client ID and the client secret.|r"); return end
+		local s = buffSettings()
+		if s then s.logs = f.use:GetChecked() and true or false end
+		if id ~= "" then
+			DB.db.logsKey = { id = id, secret = secret }
+			ns.Print("Warcraft Logs key saved. It is written to disk at your next /reload or logout.")
+		end
+		close()
+		if BT and BT.ready then BT.Refresh() end
+	end)
+	f.skip = button("Skip", 140, 110, close)
+	f.forget = button("Forget my key", 310, 130, function()
+		DB.db.logsKey = nil
+		f.note:SetText("Key removed. It leaves the disk at your next /reload or logout.")
+		f.forget:Hide()
+	end)
+	f:Hide()
+	return f
+end
+
+function ns.LogsSetup()
+	setup = setup or buildSetup()
+	DB.settings.logsAsked = true
+	local s = buffSettings()
+	setup.use:SetChecked(not s or s.logs ~= false)
+	setup.id:SetText(""); setup.secret:SetText("")
+	local have = type(DB.db.logsKey) == "table"
+	setup.note:SetText(have and "|cff40ff40A key is saved.|r Paste a new one to replace it." or "")
+	if have then setup.forget:Show() else setup.forget:Hide() end
+	setup:Show()
+end
+
 -- Once per account: say what the reminders are and that they can be switched off.
 ns.On("PLAYER_LOGIN", function()
 	if not BT or not DB.settings or DB.settings.buffToolAsked then return end

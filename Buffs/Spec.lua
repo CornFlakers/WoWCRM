@@ -234,10 +234,11 @@ end
 -- What players of this spec have on when a fight starts (Usage.lua, from Warcraft Logs).
 -- spec: what S.Resolve returned. goal: "raid" (top raiders) or "dungeon" (recent endgame runs).
 -- Too few of your spec in the dungeon logs: everyone who plays the same role.
+S.logs = true -- off: nothing from the logs is shown or used
 S.ENOUGH = 8
 local PLAY = { melee = "who fight in melee", ranged = "who fight at range", caster = "who cast damage spells", healer = "who heal", tank = "who tank" }
 function S.Top(spec, goal)
-	local top = spec and ns.Data.TOP
+	local top = S.logs and spec and ns.Data.TOP or nil
 	goal = goal == "dungeon" and "dungeon" or "raid"
 	local tree = spec and ((spec.override == "tank" and spec.class == "DRUID" or spec.override == "offtank") and "tank" or spec.tree)
 	local mine

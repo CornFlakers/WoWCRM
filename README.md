@@ -152,6 +152,8 @@ WoW CRM includes the buff reminders from the creator's **WoW Utils** add-on: a s
 
 It's a tool the creator found helpful; plenty of other add-ons do the same. It is on by default, says so once when you first log in, and can be switched off any time in **Options > Buff reminders**. `/crm buffs` opens it; `/crm buffs help` lists its commands. If the standalone WoW Utils add-on is enabled, WoW CRM leaves the reminders to it so they never show twice.
 
+**Warcraft Logs (optional).** The reminders can show what players of your spec use in raids and dungeons. The first time you open WoW CRM it offers a box for your own free Warcraft Logs key; skip it if you like, nothing else needs it. `/crm logs` or Options opens it again, to change the key, remove it, or switch the numbers off. WoW CRM comes without a key, and yours is saved as plain text in your own account's settings only. Add-ons cannot go online, so fetching happens on your PC and only when you ask: `/reload`, then run `tools/Fetch raid logs.bat` from this repository (needs Python; add `--addons "path"` to `update_data.py` if the game is installed elsewhere).
+
 For developers: the files in `Buffs/` are copied from the WoW Utils project by `python tools/sync_buffs.py`. Change WoW Utils, then sync; don't edit `Buffs/` directly.
 
 ## From lead to order

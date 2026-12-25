@@ -507,7 +507,11 @@ local function buildWindow()
 		check("Worth getting on the strip", "stripGet", 12, 120),
 		check("Elixirs and scrolls", "extras", 12, 300),
 		check("Lock in place", "locked", 12, 440),
+		check("Raid logs", "logs", 12),
 	}
+	local logs = win.checks[#win.checks] -- next to the goals, which use them
+	logs:ClearAllPoints()
+	logs:SetPoint("TOPLEFT", 468, -79)
 	tinsert(UISpecialFrames, "WoWCRMBuffsFrame")
 	win:Hide()
 end
@@ -588,7 +592,7 @@ local function updateWindow(results, state)
 		src.text:SetText("|cffaaaaaa" .. (path.of and ("What %s %s have on (%d players at level 60, Warcraft Logs, %s)"):format(
 			ns.Spec.WHO[path.goal], path.whose, path.of, D.TOP.read)
 			or path.goal == "quest" and "Best for your level that your characters have or can make. Nobody logs questing, so this goes by stats."
-			or "No logs for this yet: the basics, by stats.") .. "|r")
+			or ns.Spec.logs and "No logs for this yet: the basics, by stats." or "Warcraft Logs numbers are off (/crm buffs logs): the basics, by stats.") .. "|r")
 		src:Show()
 		i, y = i + 1, y - 22
 		for _, e in ipairs(path.list) do

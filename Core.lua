@@ -364,6 +364,8 @@ SlashCmdList["WOWCRM"] = function(msg)
 		local list = DB.db.errors or {}
 		if #list == 0 then ns.Print("no errors this session.") end
 		for i, e in ipairs(list) do ns.Print(("%d. (%s, %d times) %s"):format(i, e.where, e.count, e.msg)) end
+	elseif cmd == "logs" then
+		ns.LogsSetup()
 	elseif cmd == "buffs" then
 		ns.BuffToolSlash(rest)
 	elseif cmd == "follow" then
@@ -378,7 +380,7 @@ SlashCmdList["WOWCRM"] = function(msg)
 		DB.settings.reagentHelp = not DB.settings.reagentHelp
 		ns.Print("double-click help in the profession window is " .. (DB.settings.reagentHelp and "ON." or "OFF."))
 	else
-		ns.Print("commands: /crm, /crm follow, /crm watch, /crm campaign, /crm bar, /crm track [on|off], /crm add Name, /crm reagents [check], /crm restock [on|off|forget Name], /crm errors, /crm probe")
+		ns.Print("commands: /crm, /crm follow, /crm watch, /crm campaign, /crm bar, /crm track [on|off], /crm add Name, /crm reagents [check], /crm restock [on|off|forget Name], /crm logs, /crm errors, /crm probe")
 	end
 end
 

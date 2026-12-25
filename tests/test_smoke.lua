@@ -1174,6 +1174,36 @@ do
 	while #printed > before do table.remove(printed) end -- the staged error, not a real one
 end
 
+-- Warcraft Logs: optional, offered once, with the user's own key
+do
+	local f = WoWCRMLogsSetup
+	if not f then
+		DB.settings.logsAsked = false
+		if WoWCRMFrame and WoWCRMFrame._shown then ns.UI.Toggle() end
+		ns.UI.Toggle()
+		f = WoWCRMLogsSetup
+	end
+	eq(f ~= nil, true, "offered when the window first opens")
+	eq(DB.settings.logsAsked, true, "once")
+	eq(DB.db.logsKey, nil, "no key comes with the add-on")
+	f.skip._scripts.OnClick(f.skip)
+	eq(f._shown, false, "it can be skipped")
+	eq(DB.db.logsKey, nil, "without leaving anything")
+	SlashCmdList.WOWCRM("logs")
+	eq(f._shown, true, "/crm logs opens it again")
+	f.id:SetText(" 12-ab "); f.save._scripts.OnClick(f.save)
+	eq(DB.db.logsKey, nil, "half a key is not saved")
+	f.secret:SetText("s3cret\n"); f.use:SetChecked(false); f.save._scripts.OnClick(f.save)
+	eq(DB.db.logsKey.id .. "/" .. DB.db.logsKey.secret, "12-ab/s3cret", "saved, without stray spaces")
+	eq(ns.BuffTool.db.settings.logs, false, "the numbers can be switched off here")
+	eq(f.secret:GetText(), "", "the box does not keep it")
+	SlashCmdList.WOWCRM("logs")
+	f.use:SetChecked(true); f.forget._scripts.OnClick(f.forget)
+	eq(DB.db.logsKey, nil, "and forgotten again")
+	f.save._scripts.OnClick(f.save)
+	eq(ns.BuffTool.db.settings.logs, true, "numbers back on")
+end
+
 -- the bundled buff reminders: on by default, said once, switched off and on from Options
 do
 	local BT = ns.BuffTool
@@ -1360,7 +1390,7 @@ local allowed = {
 	WoWCRMDB = true, WoWCRMFrame = true, WoWCRMSaveButton = true, WoWCRM_OnCompartmentClick = true,
 	SLASH_WOWCRM1 = true, SLASH_WOWCRM2 = true,
 	WoWCRMScanTooltip = true, -- hidden tooltip used to read bag sizes
-	WoWCRMMinimapButton = true,
+	WoWCRMMinimapButton = true, WoWCRMLogsSetup = true,
 	WoWCRMBuffsDB = true, SLASH_WOWCRMBUFFS1 = true, -- the bundled buff reminders
 	WoWCRMBuffsReminders = true, WoWCRMBuffsRemindersHead = true, WoWCRMBuffsSnooze = true, WoWCRMBuffsCampRow = true,
 	WoWCRMBuffsGetHead = true, WoWCRMBuffsFrame = true, WoWCRMBuffsScroll = true, WoWCRMBuffsScanTip = true,

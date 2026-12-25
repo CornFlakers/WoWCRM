@@ -2236,6 +2236,8 @@ AddTab("Options", function(outer, tab)
 	number("outreachGap", "Days before someone you wrote to returns to the top of the follow-up list", 0)
 	header("Buff reminders  (from the creator's WoW Utils add-on)")
 	check("buffTool", "Remind me of missing weapon stones, food, tracking, elixirs and camp buffs (/crm buffs for more)")
+	At(Button(p, "Warcraft Logs (optional)...", 190, function() if ns.LogsSetup then ns.LogsSetup() end end), p, 12, y)
+	y = y - 28
 	header("Restock")
 	check("restock", "Work out restock orders between your own characters at login (needs Mastercraft)")
 	header("Window")
@@ -2527,7 +2529,9 @@ function UI.Show(name, selection)
 end
 
 function UI.Toggle()
-	if main and main:IsShown() then main:Hide() else UI.Show() end
+	if main and main:IsShown() then main:Hide() return end
+	UI.Show()
+	if not DB.settings.logsAsked and ns.LogsSetup then ns.LogsSetup() end -- first-time setup
 end
 
 -- ---------------------------------------------------------------- quick-post bar

@@ -9,7 +9,7 @@ function ns.Print(msg)
 	DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffWoW CRM buffs:|r " .. tostring(msg))
 end
 
-local DEFAULTS = { strip = true, stripGet = true, getCollapsed = false, stripCamp = true, stripCombat = true, style = "auto", extras = true, locked = false }
+local DEFAULTS = { strip = true, stripGet = true, getCollapsed = false, stripCamp = true, stripCombat = true, logs = true, style = "auto", extras = true, locked = false }
 
 function ns.InitDB(db)
 	db = type(db) == "table" and db or {}
@@ -230,6 +230,7 @@ local function refresh()
 	if not ns.ready then return end
 	if G.InCombat() then return end -- secure buttons cannot change in combat; the strip is hidden then
 	dirty, sinceRefresh = false, 0
+	ns.Spec.logs = ns.db.settings.logs
 	ns.state = ns.State()
 	ns.results = B.Evaluate(ns.state)
 	ns.camp = ns.Camp.Evaluate(ns.state)
@@ -402,6 +403,10 @@ function ns.Slash(msg)
 		ns.db.settings.stripCamp = not ns.db.settings.stripCamp
 		ns.Print("camp buffs on the reminder strip " .. (ns.db.settings.stripCamp and "on." or "off."))
 		ns.Refresh()
+	elseif cmd == "logs" then
+		ns.db.settings.logs = not ns.db.settings.logs
+		ns.Print("Warcraft Logs numbers " .. (ns.db.settings.logs and "on." or "off: everything goes by item stats."))
+		ns.Refresh()
 	elseif cmd == "combat" then
 		ns.db.settings.stripCombat = not ns.db.settings.stripCombat
 		ns.Print("reminders during a fight " .. (ns.db.settings.stripCombat and "on." or "off."))
@@ -453,7 +458,7 @@ function ns.Slash(msg)
 		ns.Print("/crm buffs - open the window; /crm buffs buffs - reminders on/off; /crm buffs get - \"worth getting\" on the strip on/off;")
 		ns.Print("/crm buffs extras - elixirs and scrolls on/off; /crm buffs camp - camp buffs on the strip on/off; /crm buffs combat - your own buffs during a fight on/off;")
 		ns.Print("/crm buffs spec <name> or auto - which spec you play, for the best picks;")
-		ns.Print("/crm buffs goal auto|quest|dungeon|raid - what you are preparing for;")
+		ns.Print("/crm buffs goal auto|quest|dungeon|raid - what you are preparing for; /crm buffs logs - Warcraft Logs numbers on/off;")
 		ns.Print("/crm buffs style auto|tank|melee|ranged|caster|healer - how you play, for the best camp buffs;")
 		ns.Print("/crm buffs mute <name> or unmute <name>; /crm buffs lock; /crm buffs reset; /crm buffs check. Names: " .. groupKeys())
 	end

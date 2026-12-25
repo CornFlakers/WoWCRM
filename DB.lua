@@ -35,6 +35,7 @@ local DEFAULTS = {
 	offerTip = 20,        -- percent added on top of thread and dye in a bag offer
 	restock = true,       -- restock orders between your own characters
 	buffTool = true,      -- buff reminders (bundled from WoW Utils)
+	logsAsked = false,    -- the optional Warcraft Logs setup was shown
 	buffToolAsked = false, -- the one-time "this is here, you can switch it off" notice was shown
 }
 DB.MIN_GAP_FLOOR = 30

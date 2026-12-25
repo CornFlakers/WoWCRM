@@ -70,6 +70,12 @@ def main():
     for name, text in out.items():
         with open(os.path.join(DEST, name), "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
+    # the updater, for people who have only WoW CRM (not part of the packaged add-on)
+    for name in ("update_data.py", "top_players.py", "warcraftlogs.py"):
+        with open(os.path.join(SRC, "tools", name), encoding="utf-8") as f:
+            text = f.read()
+        with open(os.path.join(CRM, "tools", name), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
     # keep WoW CRM's TOC listing the bundled files, in WoW Utils' order, before BuffBridge.lua
     toc_path = os.path.join(CRM, "WoWCRM.toc")
     with open(toc_path, encoding="utf-8") as f:

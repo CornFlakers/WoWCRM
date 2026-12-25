@@ -14,7 +14,10 @@
 --   kind     "weapon" (temporary weapon enchant on slot), "aura" (a buff on you), "tracking"
 --   auras    buff names that count as having it (item use-spell names are added at runtime)
 --   blockedBy  buff names that already cover this one (they do not stack)
---   eitherOr  key of a group it cannot be combined with: use one or the other
+--   eitherOr  keys of groups it cannot be combined with: use one or the other. An option can have
+--            its own. An elixir and a scroll for the same stat do not combine. In 60 raid fights
+--            (1,233 players, December 2026) nobody had Mongoose and the Owl on together either;
+--            nobody used Ferocity at all, so that it replaces both of its stats is an assumption.
 --   classes  only for these classes (classFile names)
 --   optional an extra (elixirs, scrolls): reminded only when it is in your bags
 --   food     the Well Fed group: any Well Fed food you carry counts too (see Game.lua)
@@ -267,16 +270,16 @@ D.GROUPS = {
 		{ item = 8949, name = "Elixir of Agility", level = 27, stats = { agi = 15 } },
 		{ item = 9187, name = "Elixir of Greater Agility", level = 38, stats = { agi = 25 } },
 		{ item = 13452, name = "Elixir of the Mongoose", level = 46, stats = { agi = 25, crit = 2 } },
-	}),
+	}, { eitherOr = { "sagi" } }),
 	elixirs("str", "Strength elixir", {
 		{ item = 2454, name = "Elixir of Minor Strength", level = 1, stats = { str = 4 } },
 		{ item = 3391, name = "Elixir of Ogre Strength", level = 20, stats = { str = 8 } },
 		{ item = 9206, name = "Elixir of Greater Strength", level = 48, stats = { str = 25 } },
 		{ item = 250351, name = "Elixir of the Grizzly", level = 55, stats = { str = 25, crit = 2 } },
-	}, { eitherOr = "sstr" }), -- a Strength elixir and a Strength scroll do not work together
+	}, { eitherOr = { "sstr" } }),
 	elixirs("ferocity", "Elixir of Ferocity", {
 		{ item = 250350, name = "Elixir of Ferocity", level = 55, stats = { str = 18, agi = 18 } },
-	}),
+	}, { eitherOr = { "str", "agi", "sstr", "sagi" } }),
 	elixirs("sp", "Spell power elixir", {
 		{ item = 247754, name = "Minor Arcane Elixir", level = 1, stats = { sd = 5 } },
 		{ item = 250342, name = "Lesser Arcane Elixir", level = 25, stats = { sd = 15 } },
@@ -296,16 +299,16 @@ D.GROUPS = {
 		{ item = 9179, name = "Elixir of Greater Intellect", level = 37, stats = { int = 25 } },
 		{ item = 13447, name = "Elixir of the Sages", level = 38, stats = { int = 18, spi = 18 } },
 		{ item = 250354, name = "Elixir of Intellect", level = 45, stats = { int = 10 } },
-		{ item = 250337, name = "Elixir of the Owl", level = 55, stats = { int = 25, acrit = 2 } },
-	}),
+		{ item = 250337, name = "Elixir of the Owl", level = 55, stats = { int = 25, acrit = 2 }, eitherOr = { "agi" } },
+	}, { eitherOr = { "sint" } }),
 	elixirs("spi", "Spirit elixir", {
 		{ item = 250344, name = "Elixir of Minor Spirit", level = 5, stats = { spi = 3 } },
 		{ item = 250345, name = "Elixir of Lesser Spirit", level = 25, stats = { spi = 6 } },
 		{ item = 250346, name = "Elixir of Spirit", level = 45, stats = { spi = 10 } },
 		{ item = 250347, name = "Elixir of Greater Spirit", level = 55, stats = { spi = 18 } },
-		{ item = 250338, name = "Elixir of Sages", level = 55, stats = { spi = 25, acrit = 2 } },
-		{ item = 250348, name = "Elixir of the Whale", level = 55, stats = { spi = 25, acrit = 2 } },
-	}),
+		{ item = 250338, name = "Elixir of Sages", level = 55, stats = { spi = 25, acrit = 2 }, eitherOr = { "agi" } },
+		{ item = 250348, name = "Elixir of the Whale", level = 55, stats = { spi = 25, acrit = 2 }, eitherOr = { "agi" } },
+	}, { eitherOr = { "sspi" } }),
 	elixirs("mana", "Mana regeneration elixir", {
 		{ item = 250339, name = "Minor Mageblood Elixir", level = 5, stats = { mp5 = 3 } },
 		{ item = 250340, name = "Lesser Mageblood Elixir", level = 25, stats = { mp5 = 6 } },
@@ -329,7 +332,7 @@ D.GROUPS = {
 		{ item = 3389, name = "Elixir of Lesser Defense", level = 16, stats = { armor = 150 } },
 		{ item = 8951, name = "Elixir of Defense", level = 29, stats = { armor = 250 } },
 		{ item = 13445, name = "Elixir of Greater Defense", level = 43, stats = { armor = 450 } },
-	}),
+	}, { eitherOr = { "sprot" } }),
 	scrolls("sagi", "Agility", "agi", { { 3012, 10, 5 }, { 1477, 25, 9 }, { 4425, 40, 13 }, { 10309, 55, 17 } }),
 	scrolls("sstr", "Strength", "str", { { 954, 10, 5 }, { 2289, 25, 9 }, { 4426, 40, 13 }, { 10310, 55, 17 } }, { "Blessing of Might", "Greater Blessing of Might" }),
 	scrolls("ssta", "Stamina", "sta", { { 1180, 5, 4 }, { 1711, 20, 8 }, { 4422, 35, 12 }, { 10307, 50, 16 } }, { "Power Word: Fortitude", "Prayer of Fortitude" }),

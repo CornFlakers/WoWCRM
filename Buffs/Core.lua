@@ -117,6 +117,7 @@ function ns.State()
 		itemSpell = G.ItemSpell,
 		stock = currentStock(me),
 		access = access,
+		cooldown = G.CooldownLeft,
 		price = G.Price,
 		muted = ns.db.muted,
 		extras = ns.db.settings.extras,

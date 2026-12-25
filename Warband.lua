@@ -242,10 +242,12 @@ function W.UpdateTargets(chars)
 	end
 	-- of two that do not combine (a Strength elixir and scroll), only the stronger is stocked
 	for _, row in ipairs(rows) do
-		local other = row.group.eitherOr and byKey[row.group.eitherOr]
-		if other and row.pick and other.pick then
-			local lose = BT.Buffs.Value(other.pick, other.group, state) > BT.Buffs.Value(row.pick, row.group, state) and row or other
-			lose.pick, lose.instead = nil, (lose == row and other or row).label
+		for _, key in ipairs(BT.Buffs.Conflicts(row.group, row.pick)) do
+			local other = byKey[key]
+			if other and row.pick and other.pick then
+				local lose = BT.Buffs.Value(other.pick, other.group, state) > BT.Buffs.Value(row.pick, row.group, state) and row or other
+				lose.pick, lose.instead = nil, (lose == row and other or row).label
+			end
 		end
 	end
 	local want = {}

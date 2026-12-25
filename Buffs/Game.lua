@@ -361,6 +361,14 @@ local function count(id, bank)
 	return firstNumber(try(fn("C_Item.GetItemCount") or fn("GetItemCount"), id, bank)) or 0
 end
 
+-- Seconds until an item can be used again; 0 when it can, or when the game does not say.
+function G.CooldownLeft(id)
+	local start, length = try(fn("C_Container.GetItemCooldown") or fn("C_Item.GetItemCooldown") or fn("GetItemCooldown"), id)
+	start, length = tonumber(start), tonumber(length)
+	if not start or not length or length <= 2 then return 0 end -- 2: the pause after any spell
+	return math.max(0, start + length - (firstNumber(try(fn("GetTime"))) or 0))
+end
+
 function G.BagCount(id) return count(id, false) end
 
 -- What the game knows about your bank right now (zero unless it has seen it this session).

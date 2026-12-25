@@ -323,13 +323,20 @@ function C.Evaluate(state)
 		end
 	end
 	out.campfire = owned(state.stock, C.CAMPFIRE)
+	-- you can place one object an hour, so one of them waiting means they all are
+	out.wait = 0
+	for _, r in ipairs(out.list) do
+		if r.status == "ready" and state.cooldown then out.wait = math.max(out.wait, state.cooldown(r.where[1].item) or 0) end
+	end
+	for _, r in ipairs(out.list) do if r.status == "ready" then r.wait = out.wait end end
 	return out
 end
 
 -- The one to put down now: the best object in your bags. Nothing once any camp buff is on you,
--- since you can only place one object an hour yourself.
+-- or while they are on cooldown, since you can only place one object an hour yourself.
 function C.ToPlace(camp)
 	local pick
+	if (camp.wait or 0) > 0 then return nil end
 	for _, r in ipairs(camp.list) do
 		if r.status == "active" then return nil end
 		if r.status == "ready" and not pick then pick = r end
@@ -351,6 +358,7 @@ function C.Describe(r, level)
 	if r.status == "active" then return f.name .. ": on (" .. C.BuffText(f, level) .. ")" end
 	if r.status == "covered" then return f.name .. ": your " .. r.coveredBy .. " does the same job (they do not stack)" end
 	local s = f.name .. " (" .. C.BuffText(f, level) .. ")"
+	if r.status == "ready" and (r.wait or 0) > 0 then return s .. (": in your bags, can be placed in %d min"):format(math.ceil(r.wait / 60)) end
 	if r.status == "ready" then return s .. ": in your bags, place it by a campfire" end
 	if r.status == "elsewhere" then return s .. ": in " .. Stock.Describe(r.where, 2) end
 	return s .. ": made by " .. f.prof .. " - hover for how"

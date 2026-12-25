@@ -293,6 +293,14 @@ local function eitherOr(a, b, state)
 	lose.status, lose.insteadUse, lose.get, lose.better = "covered", win.group.label, nil, nil
 end
 
+-- The keys of the groups that o (from g) cannot be combined with.
+function B.Conflicts(g, o)
+	local out = {}
+	for _, k in ipairs(g.eitherOr or {}) do out[#out + 1] = k end
+	for _, k in ipairs(o and o.eitherOr or {}) do out[#out + 1] = k end
+	return out
+end
+
 function B.Evaluate(state, groups)
 	if not state.spec then state.spec = Spec.Resolve(state) end
 	if not state.weights then state.weights = state.spec.weights end
@@ -302,8 +310,9 @@ function B.Evaluate(state, groups)
 		if r then out[#out + 1] = r; byKey[g.key] = r end
 	end
 	for _, r in ipairs(out) do
-		local other = r.group.eitherOr and byKey[r.group.eitherOr]
-		if other then eitherOr(r, other, state) end
+		for _, k in ipairs(B.Conflicts(r.group, r.pick and r.pick.option or r.get)) do
+			if byKey[k] then eitherOr(r, byKey[k], state) end
+		end
 	end
 	return out
 end

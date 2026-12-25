@@ -325,6 +325,98 @@ function B.Evaluate(state, groups)
 	return out
 end
 
+-- ---------------------------------------------------------------- cures
+-- What you have against disease, poison, bleeds and curses, and what to make or learn next.
+-- state also has: learned(id) (this character knows the recipe), maker(id), firstAid (skill, or nil when unknown),
+-- debuffs = { { name, type, left (seconds, nil when unknown) }, ... }
+-- Returns { { cure, have = option, where, spell, now = result while you are afflicted,
+--             make = option you can craft that beats what you have, learn = option, need = skill still missing }, ... }
+B.WORTH = 15 -- seconds: shorter ones are gone before you have found the button
+function B.Cures(state)
+	local out, level = {}, state.level or 1
+	for _, c in ipairs(D.CURES) do
+		local e = { cure = c }
+		local function usable(o)
+			if (o.level or 1) > level then return false end
+			return not (o.skill and state.firstAid and state.firstAid < o.skill)
+		end
+		for _, s in ipairs(c.spells or {}) do
+			if state.known(s[1], s[2]) then e.have = e.have or { spell = s[1], id = s[2], upto = 99 }; e.spell = true end
+		end
+		-- the strongest one in your bags, leaving the costly potions for last
+		local away
+		for _, o in ipairs(c.items) do
+			local found = usable(o) and Stock.Find(state.stock, o.item) or {}
+			if #found > 0 then
+				if found[1].rank == Stock.BAGS then
+					if not e.have then e.have, e.where = o, found end
+				elseif not away then away = { option = o, where = found } end
+			end
+		end
+		e.away = not e.have and away or nil
+		local cover = e.have and e.have.upto or 0
+		for _, o in ipairs(c.items) do
+			local how = D.HOW[o.item]
+			if how and how.prof == "First Aid" and o.upto > cover and cover < level + 3 and usable(o) then
+				if state.learned and state.learned(o.item) then
+					e.make = e.make or o
+				elseif not e.make then
+					-- the weakest that covers enemies of your level, or the strongest there is
+					if not e.learn or o.upto >= level then e.learn = o end
+				end
+			end
+		end
+		e.firstAid = state.firstAid
+		e.need = e.learn and state.firstAid and state.firstAid < D.HOW[e.learn.item].skill and D.HOW[e.learn.item].skill or nil
+		e.from = e.learn and state.maker and state.maker(e.learn.item) or nil
+
+		for _, d in ipairs(state.debuffs or {}) do
+			if d.type == c.type and not e.now and (d.left == nil or d.left > B.WORTH) then
+				local r = { group = { key = c.key, label = c.type .. ": " .. d.name, kind = "cure", options = c.items } }
+				if e.have then r.status, r.pick = "ready", { option = e.have, where = e.where, spell = e.spell }
+				elseif e.away then r.status, r.pick = "elsewhere", e.away
+				else r.status, r.get, r.verb = "get", e.make or e.learn or c.items[#c.items], e.make and "Make" or e.learn and "Learn" or "Get" end
+				e.now = r
+			end
+		end
+		out[#out + 1] = e
+	end
+	return out
+end
+
+-- What of that belongs with the reminders: what is on you now, first; and, last, a cure to make or
+-- learn when you carry none at all.
+function B.CureResults(cures, state)
+	local first, last = {}, {}
+	local muted = state.muted or {}
+	for _, e in ipairs(cures) do
+		if not muted[e.cure.key] then
+			if e.now then first[#first + 1] = e.now
+			elseif e.cure.nag and state.extras and not e.have and (e.make or e.learn) then
+				last[#last + 1] = { group = { key = e.cure.key, label = e.cure.label, kind = "cure", optional = true, options = e.cure.items },
+					status = "get", get = e.make or e.learn, verb = e.make and "Make" or "Learn" }
+			end
+		end
+	end
+	return first, last
+end
+
+function B.CureText(e)
+	local s
+	local function upto(o) return o.upto < 99 and (" (up to level %d)"):format(o.upto) or "" end
+	if e.spell then s = "you can cast " .. e.have.spell
+	elseif e.have then s = ("%s in your bags%s"):format(e.have.name, upto(e.have))
+	elseif e.away then s = ("%s is in %s"):format(e.away.option.name, Stock.Describe(e.away.where, 1))
+	else s = "nothing" end
+	if e.make then s = s .. (". Make: %s%s"):format(e.make.name, upto(e.make)) end
+	if e.learn then
+		s = s .. (". Learn: %s%s, First Aid %d%s"):format(e.learn.name, upto(e.learn), D.HOW[e.learn.item].skill,
+			e.need and (", you have %d"):format(math.floor(e.firstAid or 0)) or "")
+		if e.from then s = s .. "; " .. e.from .. " can make it" end
+	end
+	return s
+end
+
 -- ---------------------------------------------------------------- your own buffs in a fight
 -- The game can hide which buffs are on you during a fight. So what was on as it began, and until
 -- when, is remembered, and your own casts after that are counted.
@@ -416,6 +508,7 @@ B.OptionName = optionName
 function B.Describe(r)
 	local g, p = r.group, r.pick
 	if r.status == "active" then return g.label .. ": active" end
+	if g.kind == "cure" and r.status == "get" then return ("%s: %s %s"):format(g.label, r.verb:lower(), optionName(r.get)) end
 	if r.insteadUse then return g.label .. ": does not combine with " .. r.insteadUse .. ", the better choice now" end
 	if r.status == "covered" then return g.label .. ": covered by " .. r.coveredBy end
 	if r.status == "muted" then return g.label .. ": muted" end
@@ -569,6 +662,7 @@ function B.Macro(r)
 		if r.group.kind == "tracking" then return "/cast " .. o.spell end
 		return "/cast [target=player] " .. o.spell
 	end
+	if r.group.kind == "cure" then return ("/use [target=player] item:%d"):format(o.item) end
 	if r.group.kind == "weapon" then
 		return ("/use item:%d\n/use %d"):format(o.item, r.group.slot)
 	end

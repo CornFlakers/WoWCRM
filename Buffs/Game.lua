@@ -117,6 +117,51 @@ function G.Auras()
 	return out, ids, times
 end
 
+-- The harmful effects on you of a kind that can be cured: { { name, type, left }, ... }. The game
+-- marks diseases, poisons, curses and magic; whether it marks bleeds is up to the client.
+function G.Debuffs()
+	local out = {}
+	local byIndex, unitDebuff = fn("C_UnitAuras.GetAuraDataByIndex"), fn("UnitDebuff")
+	local now = try(fn("GetTime")) or 0
+	for i = 1, 40 do
+		local name, kind, ends
+		if byIndex then
+			local a = try(byIndex, "player", i, "HARMFUL")
+			if not a then break end
+			name, kind, ends = a.name, a.dispelName, a.expirationTime
+		elseif unitDebuff then
+			local r = { try(unitDebuff, "player", i) }
+			name, kind, ends = r[1], r[4], r[6]
+			if not name then break end
+		else break end
+		if type(name) == "string" and not secret(name) and type(kind) == "string" and not secret(kind) and kind ~= "" then
+			local left = type(ends) == "number" and not secret(ends) and ends > 0 and ends - now or nil
+			out[#out + 1] = { name = name, type = kind, left = left }
+		end
+	end
+	return out
+end
+
+-- This character's skill in a profession, by its English name; nil when it does not have it or the game does not say.
+function G.Skill(prof)
+	local info = fn("GetProfessionInfo")
+	if fn("GetProfessions") and info then
+		local list = { try(fn("GetProfessions")) }
+		for i = 1, 6 do
+			if list[i] then
+				local name, _, skill = try(info, list[i])
+				if name == prof and type(skill) == "number" and not secret(skill) then return skill end
+			end
+		end
+		return nil
+	end
+	for i = 1, tonumber((try(fn("GetNumSkillLines")))) or 0 do
+		local name, _, _, rank = try(fn("GetSkillLineInfo"), i)
+		if name == prof and type(rank) == "number" then return rank end
+	end
+	return nil
+end
+
 -- Whether the buffs on you can be read right now; the game may hide them in a fight.
 function G.AurasReadable()
 	local hidden = fn("C_Secrets.ShouldAurasBeSecret")

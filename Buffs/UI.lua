@@ -80,7 +80,7 @@ local function hideTip() GameTooltip:Hide() end
 -- The line on the strip and in the window for something worth getting.
 local function getText(r)
 	local o = r.get
-	local verb = o.spell and "Train" or (r.status == "get" and "Get" or "Better")
+	local verb = r.verb or o.spell and "Train" or (r.status == "get" and "Get" or "Better")
 	local cheaper = r.status == "get" and r.budget
 	if cheaper and cheaper ~= o and not cheaper.spell then
 		return ("|cffff9933%s:|r %s |cff88dd88or cheaper:|r %s"):format(verb, itemName(o), itemName(cheaper))
@@ -606,6 +606,23 @@ local function updateWindow(results, state)
 			local color = (e.status == "have" or e.status == "make") and "|cff40ff40" or (e.status == "buy" and "|cffffd100" or "|cffff9933")
 			l.text:SetText(("%s%s|r%s  |cffcccccc%s|r"):format(color, e.name, e.n and (" (%d%%)"):format(math.floor(e.n * 100 / path.of + 0.5)) or "",
 				B.PathText(e, state.level, moneyFor)))
+			l:Show()
+			i, y = i + 1, y - 22
+		end
+	end
+	if ns.cures then
+		y = y - 8
+		i, y = header(i, "Cures: what you carry, and what to make or learn with First Aid", y)
+		for _, e in ipairs(ns.cures) do
+			local l = line(i)
+			local o = e.have or e.make or e.learn or e.cure.items[1]
+			l:ClearAllPoints()
+			l:SetPoint("TOPLEFT", 0, y)
+			l.icon:SetTexture(o.spell and G.SpellIcon(o.spell, o.id) or o.item and G.ItemIcon(o.item) or QUESTION)
+			l.icon:Show()
+			l.mute:Hide()
+			l.option, l.extra = e.make or e.learn or o, nil
+			l.text:SetText(("%s%s|r  |cffcccccc%s|r"):format(e.have and "|cff40ff40" or "|cffff9933", e.cure.label, B.CureText(e)))
 			l:Show()
 			i, y = i + 1, y - 22
 		end

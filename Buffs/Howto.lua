@@ -35,7 +35,7 @@ function H.Index(mastercraft)
 							if id and n then mats[#mats + 1] = { id, n } end
 						end
 						byOutput[out] = byOutput[out] or {}
-						table.insert(byOutput[out], { who = who, prof = prof, learned = rec.learned and true or false, reagents = mats })
+						table.insert(byOutput[out], { who = who, guid = guid, prof = prof, learned = rec.learned and true or false, reagents = mats })
 					end
 				end
 			end

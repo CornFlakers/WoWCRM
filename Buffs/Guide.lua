@@ -19,6 +19,21 @@ local function how(id, prof, skill, recipe, mats)
 	HOW[id] = { prof = prof, skill = skill, recipe = recipe or TRAINER[prof], mats = mats }
 end
 
+-- First Aid. Forever adds poultices (disease) and tourniquets (bleeds). Skills are what it takes to learn them.
+local function aid(id, skill, recipe, mats) how(id, "First Aid", skill, recipe or "Taught by First Aid trainers", mats) end
+local function manual(who) return "From a manual that drops (one place: " .. who .. "); also on the Auction House" end
+aid(255716, 90)
+aid(255717, 140, manual("Defias Enchanters"), { { 1468, 1 }, { 3713, 1 }, { 2686, 1 } })
+aid(255718, 210, manual("Syndicate Sentries"), { { 7070, 1 }, { 2692, 1 }, { 2596, 1 } })
+aid(255719, 280, "From the quest Transmuted Tincture (about level 53)", { { 7080, 1 }, { 2692, 1 }, { 2594, 1 } })
+aid(255720, 120)
+aid(255721, 200, manual("Shadowforge Tunnelers"), { { 4304, 2 }, { 4291, 2 } })
+aid(255722, 265, manual("Scarlet Trainees"), { { 8170, 2 }, { 14047, 2 }, { 8343, 2 } })
+aid(6452, 80)
+aid(6453, 130, manual("many enemies of level 20 to 30"))
+aid(255715, 215, manual("Lost One Muckdwellers"), { { 255645, 1 }, { 7070, 1 } })
+aid(19440, 300, "Formula sold by the Argent Dawn at Honored", { { 19441, 1 } })
+
 -- Blacksmithing
 how(2862, "Blacksmithing", 1, nil, { { 2835, 1 } })
 how(2863, "Blacksmithing", 65, nil, { { 2836, 2 } })

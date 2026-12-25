@@ -87,6 +87,15 @@ local function maker(id)
 	return made and made[1].learned and made[1].who or nil
 end
 
+-- Whether this character knows the recipe for it.
+local function learned(id)
+	local me, name = G.try(G.fn("UnitGUID"), "player"), G.MyName():lower()
+	for _, r in ipairs(ns.RecipeIndex().byOutput[id] or {}) do
+		if r.learned and (r.guid == me or r.who:lower() == name) then return true end
+	end
+	return false
+end
+
 -- What you are doing, when you have not said: the kind of place you are in; else questing until the
 -- level cap, and dungeons at it.
 function ns.AutoGoal()
@@ -125,6 +134,9 @@ function ns.State()
 		goal = ns.db.goals[me] or ns.AutoGoal(),
 		goalChoice = ns.db.goals[me],
 		maker = maker,
+		learned = learned,
+		firstAid = G.Skill("First Aid"),
+		debuffs = G.Debuffs(),
 		me = me,
 		class = G.Class(),
 		level = G.Level(),
@@ -233,6 +245,10 @@ local function refresh()
 	ns.Spec.logs = ns.db.settings.logs
 	ns.state = ns.State()
 	ns.results = B.Evaluate(ns.state)
+	ns.cures = B.Cures(ns.state)
+	local first, last = B.CureResults(ns.cures, ns.state)
+	for i, r in ipairs(first) do table.insert(ns.results, i, r) end
+	for _, r in ipairs(last) do ns.results[#ns.results + 1] = r end
 	ns.camp = ns.Camp.Evaluate(ns.state)
 	watch, blind = B.Watch(ns.results, ns.state, lasts), false
 	if ns.UI then ns.UI.Update(ns.results, ns.state) end
@@ -368,6 +384,7 @@ end
 local function groupKeys()
 	local keys = {}
 	for _, g in ipairs(D.GROUPS) do keys[#keys + 1] = g.key end
+	for _, c in ipairs(D.CURES) do keys[#keys + 1] = c.key end
 	return table.concat(keys, ", ")
 end
 
@@ -395,6 +412,7 @@ function ns.Slash(msg)
 		ns.Refresh()
 	elseif cmd == "mute" or cmd == "unmute" then
 		local g = D.Group(arg)
+		for _, c in ipairs(D.CURES) do if c.key == arg then g = c end end
 		if not g then ns.Print("which one? " .. groupKeys()); return end
 		ns.db.muted[g.key] = (cmd == "mute") or nil
 		ns.Print(g.label .. (cmd == "mute" and " muted." or " unmuted."))

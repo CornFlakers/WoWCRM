@@ -420,6 +420,48 @@ D.PLACE_AURAS = { "Cozy Fire", "Campfire", "Rested", "Well Rested" }
 -- Other items worth counting in bags and banks (camp objects add theirs).
 D.EXTRA_ITEMS = {}
 
+-- What takes a disease, poison, bleed or curse off you (Wowhead's Forever tooltips, December 2026).
+-- items: strongest first. upto = the highest level of effect it cures. spells: { name, id }.
+-- type is the game's name for the kind of debuff. nag: worth carrying at all times.
+local RESTORE = { item = 9030, name = "Restorative Potion", level = 32, upto = 99, source = "Made with Alchemy; also on the Auction House" }
+local PURIFY = { item = 13462, name = "Purification Potion", level = 47, upto = 99, source = "Made with Alchemy; also on the Auction House" }
+local JUNGLE = { item = 2633, name = "Jungle Remedy", level = 22, upto = 35, source = "Dropped by trolls; also on the Auction House" }
+local STONEFORM = { "Stoneform", 20594 }
+D.CURES = {
+	{ key = "disease", type = "Disease", label = "Disease cure", nag = true, items = {
+		{ item = 255719, name = "Powerful Poultice", upto = 65 },
+		{ item = 255718, name = "Superior Poultice", upto = 45 },
+		{ item = 255717, name = "Clever Poultice", upto = 35 },
+		JUNGLE,
+		{ item = 255716, name = "Simple Poultice", upto = 25 },
+		PURIFY, RESTORE,
+	}, spells = { { "Cure Disease", 528 }, { "Cure Disease", 2870 }, { "Purify", 1152 }, { "Cleanse", 4987 }, STONEFORM } },
+	{ key = "poison", type = "Poison", label = "Poison cure", nag = true, items = {
+		{ item = 19440, name = "Powerful Anti-Venom", upto = 65, skill = 300 },
+		{ item = 3386, name = "Potion of Poison Cleansing", level = 14, upto = 60, source = "Made with Alchemy; also on the Auction House" },
+		{ item = 255715, name = "Potent Anti-Venom", upto = 45 },
+		{ item = 6453, name = "Strong Anti-Venom", upto = 35 },
+		JUNGLE,
+		{ item = 6452, name = "Anti-Venom", upto = 25 },
+		PURIFY, RESTORE,
+	}, spells = { { "Cure Poison", 8946 }, { "Cure Poison", 526 }, { "Abolish Poison", 2893 }, { "Purify", 1152 }, { "Cleanse", 4987 }, STONEFORM } },
+	{ key = "bleed", type = "Bleed", label = "Bleed cure", items = {
+		{ item = 255722, name = "Surgical Tourniquet", upto = 65 },
+		{ item = 255721, name = "Leather Tourniquet", upto = 45 },
+		{ item = 255720, name = "Woolen Tourniquet", upto = 30 },
+	}, spells = { STONEFORM } },
+	{ key = "curse", type = "Curse", label = "Curse cure", items = { PURIFY, RESTORE },
+		spells = { { "Remove Curse", 475 }, { "Remove Curse", 2782 } } },
+}
+do
+	local seen = {}
+	for _, c in ipairs(D.CURES) do
+		for _, o in ipairs(c.items) do
+			if not seen[o.item] then seen[o.item] = true; D.EXTRA_ITEMS[#D.EXTRA_ITEMS + 1] = o.item end
+		end
+	end
+end
+
 -- Every item id in the catalog, for scanning bags and banks.
 function D.AllItems()
 	local out, seen = {}, {}

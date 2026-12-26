@@ -88,6 +88,18 @@ local function getText(r)
 	return ("|cffff9933%s:|r %s |cffaaaaaa- %s|r"):format(verb, itemName(o), r.group.label)
 end
 
+-- A talent: the game's own tooltip, then who takes it.
+function UI.ShowTalent(owner, t)
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	if not (GameTooltip.SetSpellByID and pcall(GameTooltip.SetSpellByID, GameTooltip, t.spell)) then GameTooltip:SetText(t.name) end
+	local a = ns.talents
+	if a then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(("%d of %d %s of your spec take it (level 60, Warcraft Logs, %s)."):format(t.used, a.build.n, ns.Spec.WHO[a.where], D.BUILDS.read), 0.3, 1, 0.3, true)
+	end
+	GameTooltip:Show()
+end
+
 -- ---------------------------------------------------------------- camp buffs
 local CAMP_KIND = { active = "good", covered = "good", ready = "warn", elsewhere = "warn", get = "dim" }
 local CAMP_WORD = { active = "on", covered = "covered", ready = "missing", elsewhere = "missing", get = "missing" }
@@ -405,7 +417,7 @@ local function line(i)
 	l:SetSize(520, 22)
 	l:EnableMouse(true)
 	l:SetScript("OnEnter", function(self)
-		if self.option then UI.ShowHow(self, self.option, self.extra) end
+		if self.talent then UI.ShowTalent(self, self.talent) elseif self.option then UI.ShowHow(self, self.option, self.extra) end
 	end)
 	l:SetScript("OnLeave", hideTip)
 	l.icon = l:CreateTexture(nil, "ARTWORK")
@@ -497,7 +509,7 @@ local function buildWindow()
 
 	local scroll = CreateFrame("ScrollFrame", "WoWCRMBuffsScroll", win, "UIPanelScrollFrameTemplate")
 	scroll:SetPoint("TOPLEFT", 10, -124)
-	scroll:SetPoint("BOTTOMRIGHT", -30, 44)
+	scroll:SetPoint("BOTTOMRIGHT", -30, 58)
 	content = CreateFrame("Frame", nil, scroll)
 	content:SetSize(530, 10)
 	scroll:SetScrollChild(content)
@@ -507,6 +519,7 @@ local function buildWindow()
 		check("Worth getting on the strip", "stripGet", 12, 120),
 		check("Elixirs and scrolls", "extras", 12, 300),
 		check("Lock in place", "locked", 12, 440),
+		check("Log dungeons and raids", "autoLog", 30),
 		check("Raid logs", "logs", 12),
 	}
 	local logs = win.checks[#win.checks] -- next to the goals, which use them
@@ -541,6 +554,42 @@ local function placeText(state)
 	return table.concat(bits, "; ")
 end
 
+-- Talents: the next points to spend, and points outside the build.
+local MAX_STEPS = 6
+local function talentLines(i, y)
+	local a = ns.db.settings.talents and ns.talents
+	if not a then return i, y end
+	local function plain(text, t)
+		local l = line(i)
+		l:ClearAllPoints()
+		l:SetPoint("TOPLEFT", 0, y)
+		l.mute:Hide()
+		l.option, l.extra, l.talent = nil, nil, t
+		if t then l.icon:SetTexture(G.SpellIcon(t.name, t.spell) or QUESTION); l.icon:Show() else l.icon:Hide() end
+		l.text:SetText(text)
+		l:Show()
+		i, y = i + 1, y - 22
+	end
+	y = y - 8
+	i, y = header(i, ("Talents: %d of your %d points match%s"):format(a.matched, a.spent, a.unspent > 0 and (", %d to spend"):format(a.unspent) or ""), y)
+	local trees = ns.Talents.InTrees(a.build.class, a.build.ranks)
+	plain(("|cffaaaaaaThe build closest to what %d %s take: %d / %d / %d (Warcraft Logs, %s)|r"):format(
+		a.build.n, ns.Spec.WHO[a.where], trees[1] or 0, trees[2] or 0, trees[3] or 0, D.BUILDS.read))
+	local left = a.unspent
+	for n, s in ipairs(a.next) do
+		if n > MAX_STEPS then plain(("|cffaaaaaaand %d more talents after that|r"):format(#a.next - MAX_STEPS)); break end
+		plain(("%s%s|r  |cffcccccc%s, %d%% take it|r"):format(left > 0 and "|cff40ff40Now: " or "|cffffd100Next: ", ns.Talents.StepText(s),
+			ns.Spec.TREES[a.build.class][s.tree], math.floor(s.used * 100 / a.build.n + 0.5)), s)
+		left = left - (s.to - s.from + 1)
+	end
+	for n, e in ipairs(a.extra) do
+		if n > MAX_STEPS then break end
+		plain(("|cffff9933Not in the build:|r %s, %d point%s  |cffcccccc%d%% take it|r"):format(e.name, e.n, e.n == 1 and "" or "s", math.floor(e.used * 100 / a.build.n + 0.5)), e)
+	end
+	if #a.extra > 0 then plain("|cffaaaaaaYour class trainer resets talents for gold. Few points off is fine; do not reset while levelling just for this.|r") end
+	return i, y
+end
+
 local GOAL = { quest = "questing", dungeon = "endgame dungeons", raid = "raids" }
 
 local function updateWindow(results, state)
@@ -564,7 +613,7 @@ local function updateWindow(results, state)
 			state.spec and state.spec.label or "?", D.READ))
 	end
 	for _, c in ipairs(win.checks) do c:SetChecked(ns.db.settings[c.key]) end
-	for _, l in ipairs(lines) do l:Hide() end
+	for _, l in ipairs(lines) do l.talent = nil; l:Hide() end
 	local i, y = 1, 0
 	i, y = header(i, "Your buffs", y)
 	for _, r in ipairs(results) do
@@ -610,6 +659,7 @@ local function updateWindow(results, state)
 			i, y = i + 1, y - 22
 		end
 	end
+	i, y = talentLines(i, y)
 	if ns.cures then
 		y = y - 8
 		i, y = header(i, "Cures: what you carry, and what to make or learn with First Aid", y)
@@ -695,6 +745,7 @@ function UI.Toggle()
 end
 
 -- Hover tooltips report their errors instead of stopping (see ns.Safe in Core.lua).
-local showHow, showCamp = UI.ShowHow, UI.ShowCamp
+local showHow, showCamp, showTalent = UI.ShowHow, UI.ShowCamp, UI.ShowTalent
+function UI.ShowTalent(...) ns.Safe("tooltip", showTalent, ...) end
 function UI.ShowHow(...) ns.Safe("tooltip", showHow, ...) end
 function UI.ShowCamp(...) ns.Safe("tooltip", showCamp, ...) end

@@ -9,7 +9,7 @@ function ns.Print(msg)
 	DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffWoW CRM buffs:|r " .. tostring(msg))
 end
 
-local DEFAULTS = { strip = true, stripGet = true, getCollapsed = false, stripCamp = true, stripCombat = true, logs = true, style = "auto", extras = true, locked = false }
+local DEFAULTS = { strip = true, stripGet = true, getCollapsed = false, stripCamp = true, stripCombat = true, logs = true, autoLog = true, talents = true, style = "auto", extras = true, locked = false }
 
 function ns.InitDB(db)
 	db = type(db) == "table" and db or {}
@@ -125,7 +125,8 @@ function ns.State()
 	local me = G.MyName()
 	local auras, auraIds, auraTimes = G.Auras()
 	local override = ns.Camp.STYLE_ORDER[ns.db.settings.style] and ns.db.settings.style or nil
-	local talents = G.TalentPoints()
+	local ranks, talents = G.TalentRanks(), G.TalentPoints()
+	if ranks and not ns.Spec.TopTree(talents) then talents = ns.Talents.InTrees(G.Class(), ranks) end
 	-- a spec this character was told to use wins over talents and /crm buffs style
 	local spec = ns.db.specs[me]
 	if spec == "tank" then override = G.Class() == "WARRIOR" and "offtank" or "tank" elseif spec then override, talents = nil, { [spec] = 1 } end
@@ -146,6 +147,7 @@ function ns.State()
 		resting = G.Resting(),
 		extraFoods = G.BagFoods(),
 		talents = talents,
+		ranks = ranks,
 		styleOverride = override,
 		weapons = G.Weapons(),
 		tracking = G.Tracking(),
@@ -238,6 +240,14 @@ local function inFight()
 	ns.UI.Alert(due)
 end
 
+-- Points to spend are said once in chat, and again when they change.
+local saidPoints
+local function sayTalents()
+	local text = ns.db.settings.talents and ns.Talents.SpendText(ns.talents) or nil
+	if text and text ~= saidPoints then ns.Print(text .. " /crm buffs shows the build.") end
+	saidPoints = text
+end
+
 local function refresh()
 	if not ns.ready then return end
 	if G.InCombat() then return end -- secure buttons cannot change in combat; the strip is hidden then
@@ -250,6 +260,8 @@ local function refresh()
 	for i, r in ipairs(first) do table.insert(ns.results, i, r) end
 	for _, r in ipairs(last) do ns.results[#ns.results + 1] = r end
 	ns.camp = ns.Camp.Evaluate(ns.state)
+	ns.talents = ns.db.settings.logs and ns.Talents.Advise(ns.state) or nil
+	sayTalents()
 	watch, blind = B.Watch(ns.results, ns.state, lasts), false
 	if ns.UI then ns.UI.Update(ns.results, ns.state) end
 end
@@ -258,6 +270,27 @@ function ns.Refresh() ns.Safe("refresh", refresh) end
 -- Something changed: look again in a moment, together with whatever else changes meanwhile.
 function ns.Dirty()
 	if not dirty then dirty, sinceDirty = true, 0 end
+end
+
+-- ---------------------------------------------------------------- combat log
+-- In dungeons and raids, have the game write its combat log file, so the run can go to Warcraft Logs.
+-- An add-on cannot upload it: the Archon App does. Logging you started yourself is left alone.
+local ours = false
+function ns.AutoLog()
+	local _, kind = G.try(G.fn("IsInInstance"))
+	local inside = kind == "raid" or kind == "party"
+	if inside and ns.db.settings.autoLog then
+		if G.Logging() then return end
+		if G.SetLogging(true) then
+			if not ours then ns.Print("combat logging is on for this " .. (kind == "raid" and "raid" or "dungeon") .. ". /crm buffs autolog turns this off.") end
+			ours = true
+		else
+			ns.Print("the game did not start its combat log. Type /combatlog to try it yourself.")
+		end
+	elseif ours and not G.Ghost() then -- running back after a wipe is still the same run
+		ours = false
+		if G.SetLogging(false) then ns.Print("combat logging is off. Upload the run with the Archon App, then run \"Review my log\" on your PC.") end
+	end
 end
 
 -- ---------------------------------------------------------------- events
@@ -304,7 +337,7 @@ end)
 
 -- Each file sets its part of ns when it loads; a file the game could not read leaves a gap.
 local PARTS = { { "Data", "Data.lua" }, { "Stock", "Stock.lua" }, { "Howto", "Howto.lua" }, { "Spec", "Spec.lua" },
-	{ "Buffs", "Buffs.lua" }, { "Camp", "Camp.lua" }, { "Game", "Game.lua" }, { "UI", "UI.lua" } }
+	{ "Talents", "Talents.lua" }, { "Buffs", "Buffs.lua" }, { "Camp", "Camp.lua" }, { "Game", "Game.lua" }, { "UI", "UI.lua" } }
 
 function ns.Start()
 	if ns.ready then return end
@@ -334,9 +367,13 @@ onPlayer("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, id)
 	if name then B.WatchCast(watch, name, G.try(G.fn("GetTime")) or 0) elseif G.InCombat() then blind = true end
 end)
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "MINIMAP_UPDATE_TRACKING",
-	"PLAYER_LEVEL_UP", "PLAYER_UPDATE_RESTING", "ZONE_CHANGED_NEW_AREA", "UPDATE_EXHAUSTION" }) do
+	"PLAYER_LEVEL_UP", "PLAYER_UPDATE_RESTING", "ZONE_CHANGED_NEW_AREA", "UPDATE_EXHAUSTION",
+	"CHARACTER_POINTS_CHANGED", "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE" }) do
 	on(e, ns.Dirty)
 end
+-- the kind of place you are in is known by now; a /reload stops the game's log, so this also restarts it
+on("PLAYER_ENTERING_WORLD", function() ns.Dirty(); if ns.ready then ns.AutoLog() end end)
+on("ZONE_CHANGED_NEW_AREA", function() ns.Dirty(); if ns.ready then ns.AutoLog() end end)
 -- sent once after a batch of bag changes; BAG_UPDATE comes once per bag
 on("BAG_UPDATE_DELAYED", function() snapshotBank(); ns.Dirty() end)
 -- every add-on's item lookups arrive here: only the ones this add-on asked for matter
@@ -425,6 +462,17 @@ function ns.Slash(msg)
 		ns.db.settings.logs = not ns.db.settings.logs
 		ns.Print("Warcraft Logs numbers " .. (ns.db.settings.logs and "on." or "off: everything goes by item stats."))
 		ns.Refresh()
+	elseif cmd == "autolog" then
+		ns.db.settings.autoLog = not ns.db.settings.autoLog
+		ns.Print("combat logging in dungeons and raids " .. (ns.db.settings.autoLog and "on." or "off."))
+		ns.AutoLog()
+		ns.Refresh()
+	elseif cmd == "talents" then
+		if not ns.talents then
+			ns.Print(ns.db.settings.logs and "no build for your spec, or the game does not show your talents." or "talent builds come from Warcraft Logs, which is off (/crm buffs logs).")
+			return
+		end
+		ns.Print(ns.Talents.SpendText(ns.talents) or ("no points to spend. %d of your %d points match the build."):format(ns.talents.matched, ns.talents.spent))
 	elseif cmd == "combat" then
 		ns.db.settings.stripCombat = not ns.db.settings.stripCombat
 		ns.Print("reminders during a fight " .. (ns.db.settings.stripCombat and "on." or "off."))
@@ -477,6 +525,7 @@ function ns.Slash(msg)
 		ns.Print("/crm buffs extras - elixirs and scrolls on/off; /crm buffs camp - camp buffs on the strip on/off; /crm buffs combat - your own buffs during a fight on/off;")
 		ns.Print("/crm buffs spec <name> or auto - which spec you play, for the best picks;")
 		ns.Print("/crm buffs goal auto|quest|dungeon|raid - what you are preparing for; /crm buffs logs - Warcraft Logs numbers on/off;")
+		ns.Print("/crm buffs talents - what to spend points on; /crm buffs autolog - combat logging in dungeons and raids on/off;")
 		ns.Print("/crm buffs style auto|tank|melee|ranged|caster|healer - how you play, for the best camp buffs;")
 		ns.Print("/crm buffs mute <name> or unmute <name>; /crm buffs lock; /crm buffs reset; /crm buffs check. Names: " .. groupKeys())
 	end

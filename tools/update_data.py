@@ -5,7 +5,8 @@ An add-on cannot go online, so this runs on your PC:
 It reads the public tooltip of every item in Data.lua, lists what differs, and asks before writing
 Live.lua. It then re-bundles WoW CRM's copy, if that project is next to this one, and puts Live.lua
 into the game's add-on folders. /reload in the game to use it.
-With --logs, and your own Warcraft Logs key, it also counts what players use (Usage.lua).
+With --logs, and your own Warcraft Logs key, it also counts what players use (Usage.lua)
+and which talents they take (Builds.lua).
 It sends nothing but item and log numbers, and the key to Warcraft Logs. Spec weights and camp rankings are not changed by this.
 """
 import datetime
@@ -25,6 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUNDLED = not os.path.exists(os.path.join(ROOT, "Data.lua"))  # the copy inside WoW CRM
 LUA = os.path.join(ROOT, "Buffs") if BUNDLED else ROOT
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import talents  # noqa: E402
 import top_players  # noqa: E402
 import warcraftlogs  # noqa: E402
 
@@ -162,7 +164,7 @@ def lua(items, read):
 
 
 def top_raiders(tips, key):
-    """Usage.lua's text, or None when Warcraft Logs did not answer."""
+    """Usage.lua's and Builds.lua's text, or None when Warcraft Logs did not answer."""
     by_spell = {}
     for item, tip in tips.items():
         m = re.search(r"/forever/spell=(\d+)", tip or "")
@@ -175,8 +177,9 @@ def top_raiders(tips, key):
             m = re.search(r"Your ([A-Za-z ]+?)(?: and [A-Za-z ]+)? (?:is|are) increased", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", fetch(spell, "spell") or "")))
             foods[spell] = STAT.get(m[1].lower(), "other").replace("CRIT", "acrit") if m else "other"
         return foods[spell]
-    print("Reading top raiders and dungeon runs from Warcraft Logs...")
+    print("Reading talent trees, top raiders and dungeon runs from Warcraft Logs...")
     try:
+        trees = talents.fetch_trees()
         found = top_players.collect(key, by_spell, food_of)
     except urllib.error.HTTPError as e:
         why = "this hour's points are used up; try again in an hour" if e.code == 429 else f"error {e.code}"
@@ -188,7 +191,7 @@ def top_raiders(tips, key):
     if len(found) < 15:
         print(f"  Only {len(found)} specs were found. The last counts are kept.")
         return None
-    return top_players.lua(found, today())
+    return {"Usage.lua": top_players.lua(found, today()), "Builds.lua": talents.lua(trees, found, today())}
 
 
 def today():
@@ -237,10 +240,10 @@ def main(argv):
         return
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(fit(lua(items, today())))
-    if usage:
-        with open(os.path.join(LUA, "Usage.lua"), "w", encoding="utf-8", newline="\n") as f:
-            f.write(fit(usage))
-    names = ("Live.lua", "Usage.lua")
+    for name, text in (usage or {}).items():
+        with open(os.path.join(LUA, name), "w", encoding="utf-8", newline="\n") as f:
+            f.write(fit(text))
+    names = ("Live.lua", "Usage.lua", "Builds.lua")
     copies = [(os.path.join(LUA, n), os.path.join(addons, *(("WoWCRM", "Buffs") if BUNDLED else ("WoWUtils",)), n)) for n in names]
     crm = os.path.join(os.path.dirname(ROOT), "WoWCRM")
     sync = os.path.join(crm, "tools", "sync_buffs.py")

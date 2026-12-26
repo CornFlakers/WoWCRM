@@ -5,5 +5,6 @@ ignore:
   - SPEC.md
   - art
   - tools
+  - reviews
   - .github
   - .gitignore

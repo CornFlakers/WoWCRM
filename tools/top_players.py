@@ -9,6 +9,7 @@ import collections
 import re
 import time
 
+import talents
 import warcraftlogs as wcl
 
 HOST = wcl.HOSTS[0]
@@ -76,7 +77,7 @@ def count(auras, gear, me, by_spell, food_of):
 def dungeon_runs(ask, want):
     """Recent finished runs of the endgame dungeons: [(log, fight)], two per log at most."""
     out, page = [], 1
-    while len(out) < want and page <= 6:
+    while len(out) < want and page <= 14:
         got = ask("{ reportData { reports(zoneID: %d, limit: 12, page: %d) { data { code fights(killType: Kills) { id encounterID kill } } } } }"
                   % (DUNGEONS, page))["reportData"]["reports"]["data"]
         for r in got:
@@ -118,7 +119,7 @@ def who_is_who(details):
 
 
 def read(ask, fights, visit, say):
-    """Calls visit(fight, player's (name, CLASS, tree), aura list, gear, id) for everyone in each fight."""
+    """Calls visit(fight, player's (name, CLASS, tree), aura list, gear, id, { talent: rank }) for everyone in each fight."""
     for at in range(0, len(fights), BATCH):
         part = fights[at:at + BATCH]
         data = ask("{ reportData { " + " ".join(
@@ -131,15 +132,14 @@ def read(ask, fights, visit, say):
             names = who_is_who(log["playerDetails"])
             for e in log["events"]["data"]:
                 if e.get("sourceID") in names:
-                    visit(fight, really(names[e["sourceID"]], e.get("talentTree")), e.get("auras") or [], e.get("gear") or [], e["sourceID"])
+                    visit(fight, really(names[e["sourceID"]], e.get("talentTree")), e.get("auras") or [], e.get("gear") or [], e["sourceID"],
+                          talents.ranks(e.get("talentTree")))
         say(f"  read {min(at + BATCH, len(fights))} of {len(fights)} fights")
 
 
-def collect(key, by_spell, food_of, say=print, raids=True):
-    """{ (where, CLASS, tree): { "n", "items", "food", "other" } }, where "raid" (the best few of each
-    spec, and everyone tanking off-spec in the same fights) or "dungeon" (everyone in recent runs)."""
+def asker(key, say=print):
+    """ask(query): Warcraft Logs' answer. Waits for the next hour when this one's points run low."""
     tok = wcl.token(key)
-    out = {}
 
     def ask(text):
         got = wcl.query(HOST, tok, "{ rateLimitData { limitPerHour pointsSpentThisHour pointsResetIn } " + text.strip()[1:])
@@ -148,19 +148,27 @@ def collect(key, by_spell, food_of, say=print, raids=True):
             say(f"  this hour's Warcraft Logs allowance is used up: going on in {rate['pointsResetIn'] // 60 + 1} minutes (leave this open)")
             time.sleep(rate["pointsResetIn"] + 10)
         return got
+    return ask
 
-    def add(key, auras, gear, me):
-        s = out.setdefault(key, {"n": 0, "items": collections.Counter(), "food": collections.Counter(), "other": collections.Counter()})
+
+def collect(key, by_spell, food_of, say=print, raids=True):
+    """{ (where, CLASS, tree): { "n", "items", "food", "other", "builds" } }, where "raid" (the best few of each
+    spec, and everyone tanking off-spec in the same fights) or "dungeon" (everyone in recent runs)."""
+    ask, out = asker(key, say), {}
+
+    def add(key, auras, gear, me, build):
+        s = out.setdefault(key, {"n": 0, "items": collections.Counter(), "food": collections.Counter(), "other": collections.Counter(), "builds": []})
         s["n"] += 1
+        s["builds"].append(build)
         for bucket, got in zip(("items", "food", "other"), count(auras, gear, me, by_spell, food_of)):
             s[bucket].update(got)
 
     met = set()
 
-    def in_dungeon(fight, who, auras, gear, me):
+    def in_dungeon(fight, who, auras, gear, me, build):
         if who not in met:
             met.add(who)
-            add(("dungeon", who[1], who[2]), auras, gear, me)
+            add(("dungeon", who[1], who[2]), auras, gear, me, build)
     say("  endgame dungeons:")
     read(ask, dungeon_runs(ask, RUNS), in_dungeon, say)
     if not raids:
@@ -181,15 +189,15 @@ def collect(key, by_spell, food_of, say=print, raids=True):
         say(f"  found the top {cls}s")
     tanks = set()
 
-    def in_raid(fight, who, auras, gear, me):
+    def in_raid(fight, who, auras, gear, me, build):
         tree = wanted[fight].get(who[:2])
         if tree is not None:
             if who[2] == "tank" and who[1] != "DRUID":
                 tree = "tank"
-            add(("raid", who[1], tree), auras, gear, me)
+            add(("raid", who[1], tree), auras, gear, me, build)
         elif who[2] == "tank" and who[1] != "DRUID" and who not in tanks:
             tanks.add(who)
-            add(("raid", who[1], "tank"), auras, gear, me)
+            add(("raid", who[1], "tank"), auras, gear, me, build)
     read(ask, list(wanted), in_raid, say)
     return out
 

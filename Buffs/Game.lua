@@ -76,6 +76,50 @@ function G.TalentPoints()
 	return out
 end
 
+-- The talents you have, by the game's own numbers: { [node] = points }, or nil when it does not say.
+-- Points you spent, not ranks the game gives for free.
+function G.TalentRanks()
+	local id = try(fn("C_ClassTalents.GetActiveConfigID"))
+	if not id then
+		local group = try(fn("C_SpecializationInfo.GetActiveSpecGroup"))
+		id = group and try(fn("C_SpecializationInfo.GetCombatConfigIDForSpecGroup"), group)
+	end
+	local config = id and try(fn("C_Traits.GetConfigInfo"), id)
+	local nodesOf, info = fn("C_Traits.GetTreeNodes"), fn("C_Traits.GetNodeInfo")
+	if type(config) ~= "table" or type(config.treeIDs) ~= "table" or not (nodesOf and info) then return nil end
+	local out, seen = {}, false
+	for _, tree in ipairs(config.treeIDs) do
+		for _, node in ipairs(try(nodesOf, tree) or {}) do
+			local n = try(info, id, node)
+			local rank = type(n) == "table" and n.ranksPurchased
+			if type(rank) == "number" and not secret(rank) then
+				seen = true
+				if rank > 0 then out[node] = rank end
+			end
+		end
+	end
+	return seen and out or nil
+end
+
+-- ---------------------------------------------------------------- the game's combat log file
+-- Whether it is being written; nil when the game does not say.
+function G.Logging()
+	local on = try(fn("LoggingCombat"))
+	if type(on) == "boolean" then return on end
+end
+
+-- Start or stop writing Logs\\WoWCombatLog. Warcraft Logs needs the "advanced" lines (gear, talents, health).
+function G.SetLogging(on)
+	if on then
+		local set = fn("C_CVar.SetCVar") or fn("SetCVar")
+		try(set, "advancedCombatLogging", "1")
+	end
+	try(fn("LoggingCombat"), on)
+	return G.Logging() == on
+end
+
+function G.Ghost() return try(fn("UnitIsGhost"), "player") == true end
+
 -- Your name. A name with a space in it ("Claire Paige") comes back from UnitName in two parts.
 local myName
 function G.MyName()

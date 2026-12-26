@@ -29,10 +29,12 @@ Reagents.lua
 Buffs\Data.lua
 Buffs\Live.lua
 Buffs\Usage.lua
+Buffs\Builds.lua
 Buffs\Guide.lua
 Buffs\Stock.lua
 Buffs\Howto.lua
 Buffs\Spec.lua
+Buffs\Talents.lua
 Buffs\Buffs.lua
 Buffs\Camp.lua
 Buffs\Game.lua

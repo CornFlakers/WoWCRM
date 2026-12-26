@@ -17,9 +17,9 @@ local ROW_H = 40
 local MAX_GET = 6
 local GET_H = 22
 local COLORS = {
-	active = "|cff33ff33", covered = "|cff88dd88", ready = "|cffffd100", elsewhere = "|cffff9933", get = "|cffff4444", muted = "|cff888888",
+	active = "|cff33ff33", covered = "|cff88dd88", ready = "|cffffd100", make = "|cffffd100", elsewhere = "|cffff9933", get = "|cffff4444", muted = "|cff888888",
 }
-local STATUS = { active = "active", covered = "covered", ready = "missing", elsewhere = "missing", get = "missing", muted = "muted" }
+local STATUS = { active = "active", covered = "covered", ready = "missing", make = "missing", elsewhere = "missing", get = "missing", muted = "muted" }
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 
 local function icon(r)
@@ -81,7 +81,7 @@ local function hideTip() GameTooltip:Hide() end
 local function getText(r)
 	local o = r.get
 	local verb = r.verb or o.spell and "Train" or (r.status == "get" and "Get" or "Better")
-	local cheaper = r.status == "get" and r.budget
+	local cheaper = r.status == "get" and not r.verb and r.budget
 	if cheaper and cheaper ~= o and not cheaper.spell then
 		return ("|cffff9933%s:|r %s |cff88dd88or cheaper:|r %s"):format(verb, itemName(o), itemName(cheaper))
 	end
@@ -215,7 +215,8 @@ local function buildStrip()
 			if not r then return end
 			UI.ShowHow(self, r.pick.option, withChoices(r, {
 				{ B.Describe(r), "info" },
-				self.macro and { "Click to " .. (r.pick.spell and "cast it." or "use it."), "good" } or { "Fetch it first: it is not in your bags.", "warn" },
+				r.pick.craft and { "Click to open " .. r.pick.prof .. (r.pick.rank == Stock.BAGS and "." or ". Fetch the materials from your bank first."), "good" }
+					or self.macro and { "Click to " .. (r.pick.spell and "cast it." or "use it."), "good" } or { "Fetch it first: it is not in your bags.", "warn" },
 			}))
 		end)
 		b:SetScript("OnLeave", hideTip)
@@ -283,6 +284,9 @@ local function rowText(r)
 	if r.status == "ready" then
 		local where = r.pick.spell and "" or (" |cffaaaaaa(" .. Stock.Describe(r.pick.where, 1) .. ")|r")
 		return color .. r.group.label .. "|r\n" .. (r.pick.spell and "Click to cast " or "Click to use ") .. itemName(o) .. where
+	end
+	if r.status == "make" then
+		return color .. r.group.label .. "|r\nMake " .. itemName(o) .. " |cffaaaaaa(" .. B.CraftText(r.pick) .. ")|r"
 	end
 	return color .. r.group.label .. "|r\n" .. itemName(o) .. " is in " .. Stock.Describe(r.pick.where, 2)
 end

@@ -12,6 +12,7 @@
 --   itemLevel(id)      the item's required level, or nil if the game has not said
 --   itemSpell(id)      the buff name the item gives, or nil
 --   stock              from Stock.Collect
+--   recipe(id)         this character's own recipe for an item, { prof, reagents = { { id, n } } }, or nil
 --   muted              { [groupKey] = true }
 --   extras             include elixirs and scrolls
 --
@@ -19,6 +20,7 @@
 --   status  "active"   you have it
 --           "covered"  a buff that does the same job is on you
 --           "ready"    missing, and you can fix it now (in your bags, or a spell you know)
+--           "make"     missing, and you know the recipe and have the materials for the best you can have
 --           "elsewhere" missing, and the best you own is in your bank or on another character
 --           "get"      missing, and you own nothing for it: see .get for what to go and get
 --           "muted"    you asked not to be reminded
@@ -182,6 +184,32 @@ function B.Picks(g, state)
 	return pickTiers(fitting(g.options, g, state), g, state)
 end
 
+-- Can this character craft it now? Returns a pick whose where is the materials: { option, prof, mats, rank,
+-- where }, or nil. rank: Stock.BAGS when all of it is in your bags, Stock.BANK when some is in your bank.
+function B.Craft(o, state)
+	local rec = o.item and state.recipe and state.recipe(o.item)
+	if not rec or #rec.reagents == 0 then return nil end
+	local c = { option = o, prof = rec.prof, mats = {}, rank = Stock.BAGS, craft = true }
+	for _, m in ipairs(rec.reagents) do
+		local bags, all = 0, 0
+		for _, f in ipairs(Stock.Find(state.stock, m[1])) do
+			if f.rank == Stock.BAGS then bags = bags + f.n end
+			if f.rank <= Stock.BANK then all = all + f.n end
+		end
+		if all < m[2] then return nil end
+		if bags < m[2] then c.rank = Stock.BANK end
+		local name = state.itemName and state.itemName(m[1])
+		if type(name) ~= "string" or name == "" then name = D.MATS[m[1]] and D.MATS[m[1]].name or "item " .. m[1] end
+		c.mats[#c.mats + 1] = ("%d %s"):format(m[2], name)
+	end
+	return c
+end
+
+-- "1 Dense Stone, in your bags"
+function B.CraftText(c)
+	return table.concat(c.mats, ", ") .. (c.rank == Stock.BAGS and ", in your bags" or ", from your bank")
+end
+
 function B.EvaluateGroup(g, state)
 	if not applies(g, state) then return nil end
 	local r = { group = g }
@@ -243,8 +271,26 @@ function B.EvaluateGroup(g, state)
 	else
 		r.status = "get"
 	end
+	-- the best you can craft yourself, when that beats what you hold
+	local craft
+	for _, o in ipairs(fits) do craft = craft or B.Craft(o, state) end
+	if craft then
+		local v = tier(craft.option)
+		if r.status == "ready" then
+			-- a stone or oil takes a moment to make; food needs a fire, so what is in your bags stays the pick
+			if v > tier(r.pick.option) * 1.1 then
+				if g.kind == "weapon" and craft.rank == Stock.BAGS then r.status, r.pick, r.better = "make", craft, nil
+				elseif not r.better or v > tier(r.better.option) then r.better = craft end
+			end
+		elseif r.status == "get" and g.optional then
+			r.get, r.verb = craft.option, "Make" -- extras belong on the "worth getting" list
+		elseif r.status == "get" or v > tier(r.pick.option) or v == tier(r.pick.option) and craft.rank < r.pick.rank then
+			if r.better and tier(r.better.option) <= v then r.better = nil end
+			r.status, r.pick = "make", craft
+		end
+	end
 	-- what to go and get: the best thing for your level that you do not have
-	if r.status == "get" or r.better == nil then
+	if not r.get and (r.status == "get" or r.better == nil) then
 		-- for food, the dishes your spec's guide names come first, best of them first
 		local order = fits
 		local listed = g.food and state.spec and state.spec.foods
@@ -273,7 +319,7 @@ end
 -- Two groups that cannot be combined (a Strength elixir and a Strength scroll). With one on, the
 -- other counts as covered. With neither, only the better choice is suggested: what you can use
 -- now before what is elsewhere, before what you would have to get; then whichever gives more.
-local NEAR = { ready = 3, elsewhere = 2, get = 1 }
+local NEAR = { ready = 4, make = 3, elsewhere = 2, get = 1 }
 local function eitherOr(a, b, state)
 	if a.status == "muted" or b.status == "muted" then return end
 	if a.status == "active" or b.status == "active" then
@@ -491,11 +537,11 @@ function B.Due(watch, now)
 end
 
 -- The reminders that belong on screen: missing buffs you can fix now, and missing core buffs
--- whose item is in your bank or on another character. Extras only when in your bags.
+-- that you can craft or whose item is in your bank or on another character. Extras only when in your bags.
 function B.Reminders(results)
 	local out = {}
 	for _, r in ipairs(results) do
-		if r.status == "ready" or (r.status == "elsewhere" and not r.group.optional) then out[#out + 1] = r end
+		if r.status == "ready" or ((r.status == "elsewhere" or r.status == "make") and not r.group.optional) then out[#out + 1] = r end
 	end
 	return out
 end
@@ -525,7 +571,7 @@ B.OptionName = optionName
 function B.Describe(r)
 	local g, p = r.group, r.pick
 	if r.status == "active" then return g.label .. ": active" end
-	if g.kind == "cure" and r.status == "get" then return ("%s: %s %s"):format(g.label, r.verb:lower(), optionName(r.get)) end
+	if r.verb and r.get and r.status == "get" then return ("%s: %s %s"):format(g.label, r.verb:lower(), optionName(r.get)) end
 	if r.insteadUse then return g.label .. ": does not combine with " .. r.insteadUse .. ", the better choice now" end
 	if r.status == "covered" then return g.label .. ": covered by " .. r.coveredBy end
 	if r.status == "muted" then return g.label .. ": muted" end
@@ -533,8 +579,12 @@ function B.Describe(r)
 		local s
 		if p.spell then s = "cast " .. optionName(p.option)
 		else s = "use " .. optionName(p.option) .. " (" .. Stock.Describe(p.where, 2) .. ")" end
-		if r.better then s = s .. "; better: " .. optionName(r.better.option) .. (r.better.where and (" in " .. Stock.Describe(r.better.where, 1)) or "") end
+		if r.better and r.better.craft then s = s .. "; better: make " .. optionName(r.better.option) .. " (" .. B.CraftText(r.better) .. ")"
+		elseif r.better then s = s .. "; better: " .. optionName(r.better.option) .. (r.better.where and (" in " .. Stock.Describe(r.better.where, 1)) or "") end
 		return g.label .. " missing: " .. s
+	end
+	if r.status == "make" then
+		return ("%s missing: make %s with %s (%s)"):format(g.label, optionName(p.option), p.prof, B.CraftText(p))
 	end
 	if r.status == "elsewhere" then
 		return g.label .. " missing: " .. optionName(p.option) .. " is in " .. Stock.Describe(p.where, 2)
@@ -672,7 +722,9 @@ end
 
 -- The slash text a secure button runs for a result, or nil when nothing can be clicked.
 -- Items go through /use with the item id; weapon items are then put on the weapon slot.
+-- For something to make, it opens that profession's window.
 function B.Macro(r)
+	if r.status == "make" and r.pick then return "/cast " .. r.pick.prof end
 	if r.status ~= "ready" or not r.pick then return nil end
 	local o = r.pick.option
 	if o.spell then

@@ -88,14 +88,14 @@ local function maker(id)
 	return made and made[1].learned and made[1].who or nil
 end
 
--- Whether this character knows the recipe for it.
-local function learned(id)
+-- This character's own recipe for it, when they know it: { prof, reagents }.
+local function recipe(id)
 	local me, name = G.try(G.fn("UnitGUID"), "player"), G.MyName():lower()
 	for _, r in ipairs(ns.RecipeIndex().byOutput[id] or {}) do
-		if r.learned and (r.guid == me or r.who:lower() == name) then return true end
+		if r.learned and (r.guid == me or r.who:lower() == name) then return r end
 	end
-	return false
 end
+local function learned(id) return recipe(id) ~= nil end
 
 -- What you are doing, when you have not said: the kind of place you are in; else questing until the
 -- level cap, and dungeons at it.
@@ -137,6 +137,8 @@ function ns.State()
 		goalChoice = ns.db.goals[me],
 		maker = maker,
 		learned = learned,
+		recipe = recipe,
+		itemName = G.ItemName,
 		firstAid = G.Skill("First Aid"),
 		debuffs = G.Debuffs(),
 		me = me,

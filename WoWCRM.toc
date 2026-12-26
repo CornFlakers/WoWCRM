@@ -35,6 +35,7 @@ Buffs\Stock.lua
 Buffs\Howto.lua
 Buffs\Spec.lua
 Buffs\Talents.lua
+Buffs\Steps.lua
 Buffs\Buffs.lua
 Buffs\Camp.lua
 Buffs\Game.lua

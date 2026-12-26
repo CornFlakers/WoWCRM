@@ -118,6 +118,21 @@ function G.SetLogging(on)
 	return G.Logging() == on
 end
 
+-- The most worn piece you have on, in percent; nil when nothing can wear out.
+function G.Durability()
+	local worst
+	for slot = 1, 18 do
+		local now, full = try(fn("GetInventoryItemDurability"), slot)
+		if type(now) == "number" and type(full) == "number" and full > 0 then
+			local p = math.floor(now * 100 / full)
+			if not worst or p < worst then worst = p end
+		end
+	end
+	return worst
+end
+
+function G.GroupSize() return firstNumber(try(fn("GetNumGroupMembers"))) or 0 end
+
 function G.Ghost() return try(fn("UnitIsGhost"), "player") == true end
 
 -- Your name. A name with a space in it ("Claire Paige") comes back from UnitName in two parts.

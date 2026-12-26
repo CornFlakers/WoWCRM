@@ -373,9 +373,93 @@ local function updateStrip(results)
 	strip:EnableMouse(not ns.db.settings.locked)
 end
 
+-- ---------------------------------------------------------------- the dungeon guide
+-- One step at a time: what is done, what to do now, and what comes after.
+local guide
+local MAX_GUIDE = 4
+local function buildGuide()
+	guide = CreateFrame("Frame", "WoWCRMBuffsGuide", UIParent)
+	guide:SetSize(330, 200)
+	guide:SetFrameStrata("HIGH")
+	guide:SetMovable(true)
+	guide:SetClampedToScreen(true)
+	guide:EnableMouse(true)
+	guide:RegisterForDrag("LeftButton")
+	local pt = ns.db.settings.guidePoint
+	if pt then guide:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4]) else guide:SetPoint("LEFT", UIParent, "LEFT", 30, 60) end
+	guide:SetScript("OnDragStart", guide.StartMoving)
+	guide:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		local p, _, rp, x, y = self:GetPoint()
+		ns.db.settings.guidePoint = { p, rp, x, y }
+	end)
+	local bg = guide:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(0.05, 0.05, 0.08, 0.9)
+	guide.title = guide:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+	guide.title:SetPoint("TOPLEFT", 12, -10)
+	local close = CreateFrame("Button", nil, guide, "UIPanelCloseButton")
+	close:SetPoint("TOPRIGHT", 0, 0)
+	close:SetScript("OnClick", function() ns.CloseGuide(); ns.Print("dungeon guide closed. /crm buffs steps opens it again.") end)
+	guide.rows = {}
+	for i = 1, MAX_GUIDE do
+		local f = guide:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		f:SetWidth(306)
+		f:SetJustifyH("LEFT")
+		guide.rows[i] = f
+	end
+	guide.text = guide:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	guide.text:SetWidth(290)
+	guide.text:SetJustifyH("LEFT")
+	guide.done = CreateFrame("Button", "WoWCRMBuffsGuideDone", guide, "UIPanelButtonTemplate")
+	guide.done:SetSize(90, 22)
+	guide.done:SetScript("OnClick", function(self) if self.key then ns.Tick(self.key) end end)
+	guide:Hide()
+end
+
+function UI.Guide()
+	local g = ns.Guide()
+	if not g then
+		if guide then guide:Hide() end
+		return
+	end
+	if not guide then buildGuide() end
+	guide.title:SetText(("%s (part %d of 3)"):format(g.title, g.number))
+	local y = -38
+	for i, f in ipairs(guide.rows) do
+		local s = g.steps[i]
+		if s then
+			f:ClearAllPoints()
+			f:SetPoint("TOPLEFT", 12, y)
+			f:SetText(s.state == "done" and ("|cff40ff40%d. %s - done|r"):format(i, s.title)
+				or s.state == "now" and ("|cffffd100%d. %s|r"):format(i, s.title) or ("|cff888888%d. %s|r"):format(i, s.title))
+			f:Show()
+			y = y - 20
+			if s.state == "now" then
+				guide.text:ClearAllPoints()
+				guide.text:SetPoint("TOPLEFT", 28, y)
+				guide.text:SetText(s.text)
+				local tall = guide.text:GetStringHeight()
+				y = y - math.max(16, tall or 48) - 8
+				guide.done.key = s.key
+				guide.done:ClearAllPoints()
+				guide.done:SetPoint("TOPLEFT", 28, y)
+				guide.done:SetText(s.manual and "Done" or "Skip")
+				-- going in and coming out turn the page by themselves
+				if s.key == "enter" or s.key == "finish" then guide.done:Hide() else guide.done:Show(); y = y - 30 end
+			end
+		else
+			f:Hide()
+		end
+	end
+	if g.current then guide.text:Show() else guide.text:Hide(); guide.done:Hide() end
+	guide:SetHeight(-y + 8)
+	guide:Show()
+end
+
 -- Is there anything on screen to keep current?
 function UI.Wanted()
-	if win and win:IsShown() then return true end
+	if win and win:IsShown() or guide and guide:IsShown() then return true end
 	return ns.db.settings.strip and (ns.snoozeUntil or 0) <= (G.try(G.fn("GetTime")) or 0) or false
 end
 
@@ -470,6 +554,15 @@ local function buildWindow()
 	local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	title:SetPoint("TOPLEFT", 14, -12)
 	title:SetText("WoW CRM's buff reminders - Buff manager")
+	local steps = CreateFrame("Button", "WoWCRMBuffsSteps", win, "UIPanelButtonTemplate")
+	steps:SetSize(150, 22)
+	steps:SetPoint("TOPRIGHT", -40, -8)
+	steps:SetText("Dungeon guide")
+	steps:SetScript("OnClick", function()
+		local run = ns.Run()
+		if run.part then run.closed = nil; UI.Guide() else ns.StartGuide() end
+		win:Hide()
+	end)
 	local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", -2, -2)
 	win.place = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -737,6 +830,7 @@ function UI.Update(results, state)
 	if G.InCombat() then return end
 	updateStrip(results)
 	updateWindow(results, state)
+	UI.Guide()
 end
 
 function UI.Toggle()

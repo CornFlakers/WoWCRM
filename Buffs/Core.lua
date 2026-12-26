@@ -9,7 +9,7 @@ function ns.Print(msg)
 	DEFAULT_CHAT_FRAME:AddMessage("|cff33ccffWoW CRM buffs:|r " .. tostring(msg))
 end
 
-local DEFAULTS = { strip = true, stripGet = true, getCollapsed = false, stripCamp = true, stripCombat = true, logs = true, autoLog = true, talents = true, style = "auto", extras = true, locked = false }
+local DEFAULTS = { strip = true, stripGet = true, getCollapsed = false, stripCamp = true, stripCombat = true, logs = true, autoLog = true, guide = true, talents = true, style = "auto", extras = true, locked = false }
 
 function ns.InitDB(db)
 	db = type(db) == "table" and db or {}
@@ -17,6 +17,7 @@ function ns.InitDB(db)
 	for k, v in pairs(DEFAULTS) do if db.settings[k] == nil then db.settings[k] = v end end
 	db.specs = type(db.specs) == "table" and db.specs or {} -- [character] = talent tree 1-3, or "tank" (Feral)
 	db.goals = type(db.goals) == "table" and db.goals or {} -- [character] = "quest", "dungeon" or "raid"
+	db.runs = type(db.runs) == "table" and db.runs or {} -- [character] = { part, ticked, logged, closed }: the dungeon guide
 	db.muted = type(db.muted) == "table" and db.muted or {}
 	db.bank = type(db.bank) == "table" and db.bank or {}
 	db.bankSeen = type(db.bankSeen) == "table" and db.bankSeen or {}
@@ -289,8 +290,80 @@ function ns.AutoLog()
 		end
 	elseif ours and not G.Ghost() then -- running back after a wipe is still the same run
 		ours = false
-		if G.SetLogging(false) then ns.Print("combat logging is off. Upload the run with the Archon App, then run \"Review my log\" on your PC.") end
+		if G.SetLogging(false) then ns.Print("combat logging is off. /crm buffs steps shows how to upload and review the run.") end
 	end
+end
+
+-- ---------------------------------------------------------------- the dungeon guide
+function ns.Run()
+	local me = G.MyName()
+	local run = ns.db.runs[me]
+	if type(run) ~= "table" or type(run.ticked) ~= "table" then run = { ticked = {} }; ns.db.runs[me] = run end
+	return run
+end
+
+-- What the guide shows now, or nil when there is nothing to show.
+function ns.Guide()
+	local run = ns.Run()
+	if not run.part or run.closed then return nil end
+	local missing = {}
+	for _, r in ipairs(B.Reminders(ns.results or {})) do missing[#missing + 1] = r.group.label end
+	return ns.Steps.Look(run, { missing = missing, spend = ns.Talents.SpendText(ns.db.settings.talents and ns.talents or nil), durability = G.Durability(),
+		logging = G.Logging(), logged = run.logged, autoLog = ns.db.settings.autoLog })
+end
+
+function ns.StartGuide()
+	local _, kind = G.try(G.fn("IsInInstance"))
+	local inside = kind == "raid" or kind == "party"
+	ns.db.runs[G.MyName()] = { part = inside and "inside" or "before", ticked = {}, logged = inside and G.Logging() or nil }
+	ns.Refresh()
+end
+
+function ns.CloseGuide() ns.Run().closed = true; ns.UI.Guide() end
+
+function ns.Tick(key)
+	local run = ns.Run()
+	run.ticked[key] = true
+	local now = ns.Guide()
+	if run.part == "after" and now and not now.current then
+		ns.db.runs[G.MyName()] = nil
+		ns.Print("all steps done. The guide comes back with your next dungeon group, or type /crm buffs steps.")
+	end
+	ns.UI.Guide()
+end
+
+-- A guide that opened for a group is put away when the group breaks up before going in.
+local function dropStale()
+	local run = ns.Run()
+	if run.auto and run.part == "before" and G.GroupSize() < 2 then ns.db.runs[G.MyName()] = nil; ns.UI.Guide() end
+end
+
+-- Going in or out of a dungeon turns the page. Called after AutoLog, so the recording has started by now.
+function ns.MoveGuide()
+	if not ns.db.settings.guide then return end
+	local _, kind = G.try(G.fn("IsInInstance"))
+	local inside = kind == "raid" or kind == "party"
+	if not inside and G.Ghost() then return end
+	dropStale()
+	local run = ns.Run()
+	local after = ns.Steps.Move(run, inside, run.logged)
+	if inside and G.Logging() then after.logged = true end
+	ns.db.runs[G.MyName()] = after
+	ns.UI.Guide()
+end
+
+-- A nearly full group outside a dungeon is probably about to go into one: open the guide once per group.
+local offered = false
+local function groupChanged()
+	if not ns.ready then return end
+	local n = G.GroupSize()
+	if n < 2 then offered = false; dropStale() end
+	if n < 4 or offered or not ns.db.settings.guide or G.InCombat() then return end
+	offered = true
+	local _, kind = G.try(G.fn("IsInInstance"))
+	if kind == "raid" or kind == "party" or ns.Run().part then return end -- do not throw away steps you are on
+	ns.StartGuide()
+	ns.Run().auto = true
 end
 
 -- ---------------------------------------------------------------- events
@@ -337,7 +410,7 @@ end)
 
 -- Each file sets its part of ns when it loads; a file the game could not read leaves a gap.
 local PARTS = { { "Data", "Data.lua" }, { "Stock", "Stock.lua" }, { "Howto", "Howto.lua" }, { "Spec", "Spec.lua" },
-	{ "Talents", "Talents.lua" }, { "Buffs", "Buffs.lua" }, { "Camp", "Camp.lua" }, { "Game", "Game.lua" }, { "UI", "UI.lua" } }
+	{ "Talents", "Talents.lua" }, { "Steps", "Steps.lua" }, { "Buffs", "Buffs.lua" }, { "Camp", "Camp.lua" }, { "Game", "Game.lua" }, { "UI", "UI.lua" } }
 
 function ns.Start()
 	if ns.ready then return end
@@ -372,8 +445,10 @@ for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "MINIM
 	on(e, ns.Dirty)
 end
 -- the kind of place you are in is known by now; a /reload stops the game's log, so this also restarts it
-on("PLAYER_ENTERING_WORLD", function() ns.Dirty(); if ns.ready then ns.AutoLog() end end)
-on("ZONE_CHANGED_NEW_AREA", function() ns.Dirty(); if ns.ready then ns.AutoLog() end end)
+on("PLAYER_ENTERING_WORLD", function() ns.Dirty(); if ns.ready then ns.AutoLog(); ns.MoveGuide() end end)
+on("ZONE_CHANGED_NEW_AREA", function() ns.Dirty(); if ns.ready then ns.AutoLog(); ns.MoveGuide() end end)
+on("GROUP_ROSTER_UPDATE", groupChanged)
+on("UPDATE_INVENTORY_DURABILITY", function() if ns.ready and ns.Run().part == "before" then ns.UI.Guide() end end)
 -- sent once after a batch of bag changes; BAG_UPDATE comes once per bag
 on("BAG_UPDATE_DELAYED", function() snapshotBank(); ns.Dirty() end)
 -- every add-on's item lookups arrive here: only the ones this add-on asked for matter
@@ -462,6 +537,16 @@ function ns.Slash(msg)
 		ns.db.settings.logs = not ns.db.settings.logs
 		ns.Print("Warcraft Logs numbers " .. (ns.db.settings.logs and "on." or "off: everything goes by item stats."))
 		ns.Refresh()
+	elseif cmd == "steps" or cmd == "guide" then
+		if arg == "off" or arg == "on" then
+			ns.db.settings.guide = arg == "on"
+			ns.Print("the dungeon guide " .. (arg == "on" and "opens by itself." or "opens only when you type /crm buffs steps."))
+			return
+		end
+		local run = ns.Run()
+		if run.part and run.closed then run.closed = nil; ns.UI.Guide()
+		elseif run.part and arg ~= "new" then ns.CloseGuide()
+		else ns.StartGuide() end
 	elseif cmd == "autolog" then
 		ns.db.settings.autoLog = not ns.db.settings.autoLog
 		ns.Print("combat logging in dungeons and raids " .. (ns.db.settings.autoLog and "on." or "off."))
@@ -525,6 +610,7 @@ function ns.Slash(msg)
 		ns.Print("/crm buffs extras - elixirs and scrolls on/off; /crm buffs camp - camp buffs on the strip on/off; /crm buffs combat - your own buffs during a fight on/off;")
 		ns.Print("/crm buffs spec <name> or auto - which spec you play, for the best picks;")
 		ns.Print("/crm buffs goal auto|quest|dungeon|raid - what you are preparing for; /crm buffs logs - Warcraft Logs numbers on/off;")
+		ns.Print("/crm buffs steps - the dungeon guide, step by step (/crm buffs steps off: do not open it by itself; /crm buffs steps new: start over);")
 		ns.Print("/crm buffs talents - what to spend points on; /crm buffs autolog - combat logging in dungeons and raids on/off;")
 		ns.Print("/crm buffs style auto|tank|melee|ranged|caster|healer - how you play, for the best camp buffs;")
 		ns.Print("/crm buffs mute <name> or unmute <name>; /crm buffs lock; /crm buffs reset; /crm buffs check. Names: " .. groupKeys())

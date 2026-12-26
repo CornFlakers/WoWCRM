@@ -156,6 +156,8 @@ It's a tool the creator found helpful; plenty of other add-ons do the same. It i
 
 **Warcraft Logs (optional).** The reminders can show what players of your spec use in raids and dungeons. The first time you open WoW CRM it offers a box for your own free Warcraft Logs key; skip it if you like, nothing else needs it. `/crm logs` or Options opens it again, to change the key, remove it, or switch the numbers off. WoW CRM comes without a key, and yours is saved as plain text in your own account's settings only. Add-ons cannot go online, so fetching happens on your PC and only when you ask: `/reload`, then run `tools/Fetch raid logs.bat` from this repository (needs Python; add `--addons "path"` to `update_data.py` if the game is installed elsewhere).
 
+**Dungeon guide.** With the buff reminders on, a small window walks you through a dungeon one step at a time: getting ready, the run, and uploading and reviewing it afterwards. It opens when your group has four or more people; `/crm buffs steps` opens it any time and `/crm buffs steps off` stops it opening on its own.
+
 **Talents, combat log and log review.** With the buff reminders on, `/crm buffs` also shows which talents to take next, from what players of your spec take, and the game's combat log is switched on in dungeons and raids (`/crm buffs autolog` turns that off). Add-ons cannot upload it: use Warcraft Logs' Archon App. Then run `tools/Review my log.bat` and paste the report's link (Public or Unlisted) to see, fight by fight, what players of your spec did differently. The page stays in the `reviews` folder on your PC.
 
 For developers: the files in `Buffs/` are copied from the WoW Utils project by `python tools/sync_buffs.py`. Change WoW Utils, then sync; don't edit `Buffs/` directly.

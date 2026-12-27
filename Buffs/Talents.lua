@@ -123,6 +123,37 @@ function T.Advise(state)
 			out.next[#out.next + 1] = { node = step.node, name = t.name, spell = t.spell, tree = t.tree, from = step.rank, to = step.rank, max = t.max, used = build.used[step.node] or 0 }
 		end
 	end
+	-- enough points for all that is missing: no need to choose what comes first
+	out.all = out.unspent > 0 and out.unspent >= out.total - out.matched
+	out.sheet = T.Sheet(out, state.ranks)
+	return out
+end
+
+-- The whole build as the game's talent window lays it out, the spec's own tree first, each tree from the top
+-- row down: { { tree, have, want, rows = { { node, name, spell, have, want, max, used } } } }. Filling it in this
+-- order is always allowed when you have the points.
+function T.Sheet(advice, ranks)
+	local build, nodes, byTree, out = advice.build, T.Nodes(advice.build.class), {}, {}
+	for node, want in pairs(build.ranks) do
+		local t = nodes[node]
+		local s = byTree[t.tree]
+		if not s then
+			s = { tree = t.tree, have = 0, want = 0, rows = {} }
+			byTree[t.tree] = s
+			out[#out + 1] = s
+		end
+		local have = math.min(ranks[node] or 0, want)
+		s.have, s.want = s.have + have, s.want + want
+		s.rows[#s.rows + 1] = { node = node, name = t.name, spell = t.spell, have = have, want = want, max = t.max, used = build.used[node] or 0, row = t.row, col = t.col, need = t.need }
+	end
+	table.sort(out, function(a, b) if a.want ~= b.want then return a.want > b.want end return a.tree < b.tree end)
+	for _, s in ipairs(out) do
+		table.sort(s.rows, function(a, b)
+			if a.row ~= b.row then return a.row < b.row end
+			if a.need == b.node then return false elseif b.need == a.node then return true end
+			return a.col < b.col
+		end)
+	end
 	return out
 end
 
@@ -132,11 +163,13 @@ function T.StepText(s)
 end
 
 -- One line for chat when there are points to spend, or nil.
+T.SAY = 3 -- talents named in chat
 function T.SpendText(advice)
 	if not advice or advice.unspent < 1 then return nil end
 	local left, bits = advice.unspent, {}
 	for _, s in ipairs(advice.next) do
 		if left < 1 then break end
+		if #bits == T.SAY then bits[#bits + 1] = "more (the whole list is in /crm buffs)"; break end
 		local n = math.min(left, s.to - s.from + 1)
 		bits[#bits + 1] = T.StepText({ name = s.name, from = s.from, to = s.from + n - 1, max = s.max })
 		left = left - n

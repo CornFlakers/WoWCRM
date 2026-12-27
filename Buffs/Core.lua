@@ -443,7 +443,7 @@ onPlayer("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, id)
 end)
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "MINIMAP_UPDATE_TRACKING",
 	"PLAYER_LEVEL_UP", "PLAYER_UPDATE_RESTING", "ZONE_CHANGED_NEW_AREA", "UPDATE_EXHAUSTION",
-	"CHARACTER_POINTS_CHANGED", "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE" }) do
+	"CHARACTER_POINTS_CHANGED", "TRAIT_CONFIG_UPDATED", "TRAIT_NODE_CHANGED", "PLAYER_TALENT_UPDATE" }) do
 	on(e, ns.Dirty)
 end
 -- the kind of place you are in is known by now; a /reload stops the game's log, so this also restarts it

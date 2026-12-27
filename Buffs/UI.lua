@@ -651,8 +651,7 @@ local function placeText(state)
 	return table.concat(bits, "; ")
 end
 
--- Talents: the next points to spend, and points outside the build.
-local MAX_STEPS = 6
+-- Talents: what to spend now, points outside the build, then the whole build to tick off.
 local function talentLines(i, y)
 	local a = ns.db.settings.talents and ns.talents
 	if not a then return i, y end
@@ -667,23 +666,41 @@ local function talentLines(i, y)
 		l:Show()
 		i, y = i + 1, y - 22
 	end
+	local function share(t) return math.floor(t.used * 100 / a.build.n + 0.5) end
+	local names = ns.Spec.TREES[a.build.class]
 	y = y - 8
-	i, y = header(i, ("Talents: %d of your %d points match%s"):format(a.matched, a.spent, a.unspent > 0 and (", %d to spend"):format(a.unspent) or ""), y)
+	i, y = header(i, ("Talents: %d of the build's %d points in place%s"):format(a.matched, a.total, a.unspent > 0 and (", %d to spend"):format(a.unspent) or ""), y)
 	local trees = ns.Talents.InTrees(a.build.class, a.build.ranks)
 	plain(("|cffaaaaaaThe build closest to what %d %s take: %d / %d / %d (Warcraft Logs, %s)|r"):format(
 		a.build.n, ns.Spec.WHO[a.where], trees[1] or 0, trees[2] or 0, trees[3] or 0, D.BUILDS.read))
-	local left = a.unspent
-	for n, s in ipairs(a.next) do
-		if n > MAX_STEPS then plain(("|cffaaaaaaand %d more talents after that|r"):format(#a.next - MAX_STEPS)); break end
-		plain(("%s%s|r  |cffcccccc%s, %d%% take it|r"):format(left > 0 and "|cff40ff40Now: " or "|cffffd100Next: ", ns.Talents.StepText(s),
-			ns.Spec.TREES[a.build.class][s.tree], math.floor(s.used * 100 / a.build.n + 0.5)), s)
-		left = left - (s.to - s.from + 1)
+	if a.matched == a.total then
+		plain("|cff40ff40You have the whole build.|r")
+	elseif a.all then
+		plain("|cff40ff40You have points for all of it. Fill in the yellow ones below, from the top down.|r")
+	elseif a.unspent > 0 then
+		plain("|cff40ff40Spend now, in this order:|r")
+		local left = a.unspent
+		for n, s in ipairs(a.next) do
+			if left < 1 then break end
+			local take = math.min(left, s.to - s.from + 1)
+			plain(("|cff40ff40%d. %s|r  |cffcccccc%s|r"):format(n, ns.Talents.StepText({ name = s.name, from = s.from, to = s.from + take - 1, max = s.max }), names[s.tree]), s)
+			left = left - take
+		end
 	end
-	for n, e in ipairs(a.extra) do
-		if n > MAX_STEPS then break end
-		plain(("|cffff9933Not in the build:|r %s, %d point%s  |cffcccccc%d%% take it|r"):format(e.name, e.n, e.n == 1 and "" or "s", math.floor(e.used * 100 / a.build.n + 0.5)), e)
+	for _, e in ipairs(a.extra) do
+		plain(("|cffff9933Not in the build:|r %s, %d point%s  |cffcccccc%d%% take it|r"):format(e.name, e.n, e.n == 1 and "" or "s", share(e)), e)
 	end
-	if #a.extra > 0 then plain("|cffaaaaaaYour class trainer resets talents for gold. Few points off is fine; do not reset while levelling just for this.|r") end
+	if #a.extra > 0 then plain("|cffaaaaaaTo move those points, reset your talents at your class trainer (costs gold). A few points off is fine.|r") end
+	for _, s in ipairs(a.sheet) do
+		plain(("|cffffd100%s: %d of %d points|r"):format(names[s.tree], s.have, s.want))
+		for _, t in ipairs(s.rows) do
+			if t.have >= t.want then
+				plain(("|cff40ff40%s %d/%d|r  |cffcccccc%d%% take it|r"):format(t.name, t.want, t.max, share(t)), t)
+			else
+				plain(("|cffffff00%s: make it %d/%d|r (you have %d)  |cffcccccc%d%% take it|r"):format(t.name, t.want, t.max, t.have, share(t)), t)
+			end
+		end
+	end
 	return i, y
 end
 
